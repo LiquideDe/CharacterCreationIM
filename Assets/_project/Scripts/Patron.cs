@@ -12,9 +12,13 @@ namespace CharacterCreation
         public string Opportunity;
         public string Possibility;
         public List<string> PossibilityVariants = new();
+        public List<string> AdditionalPossibilities = new();
         public string Weakness;
+        public List<string> AdditionalWeaknesses = new();
         public string Aspiration;
+        public string AspirationDescription;
         public string Personality;
+        public string PersonalityDescription;
         public Dictionary<string, int> Influence = new();
     }
 

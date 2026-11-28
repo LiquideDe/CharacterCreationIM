@@ -49,7 +49,11 @@ MonoBehaviour:
     prefab: {fileID: 5207966524670892189, guid: 78e5298f12219c544b5ecffd60159e97, type: 3}
   - key: EditCharacteristicsView
     prefab: {fileID: 1186017284720652822, guid: b19eba948531b9b4eaae43c87e198fe6, type: 3}
-  - key: PatronWizardView
-    prefab: {fileID: 100000, guid: b7d4102f5a4e4f6f8315b09d884f924b, type: 3}
-  - key: PatronSelectionView
-    prefab: {fileID: 100000, guid: 36136dc1472a499889f77e178ee73f2d, type: 3}
+  - key: PatronBackgroundCreateView
+    prefab: {fileID: 8311572632985607755, guid: 888c026ae01d87748b5ccbea76ad27f2, type: 3}
+  - key: PatronBackgroundSecondView
+    prefab: {fileID: 8584229189734494495, guid: 26866705fbfc0964483316d27ac038b8, type: 3}
+  - key: PatronNameView
+    prefab: {fileID: 4903435256063654728, guid: 0f45ffc20adc07a41a54337fc082fedc, type: 3}
+  - key: PatronChooseView
+    prefab: {fileID: 6794559836942194496, guid: 1d3262c04d68a444b84969fbb29f2b76, type: 3}

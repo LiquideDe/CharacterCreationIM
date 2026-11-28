@@ -105,7 +105,7 @@ namespace CharacterCreation
         {
             _character = character;
             Reset();
-            _characterPresenter = (ICharacterPresenter)_factory.Create<PatronSelectionView>();
+            _characterPresenter = (ICharacterPresenter)_factory.Create<PatronChooseView>();
             if (_characterPresenter == null)
             {
                 Debug.LogError("[NewPlayerMediator] Не удалось открыть выбор покровителя.");

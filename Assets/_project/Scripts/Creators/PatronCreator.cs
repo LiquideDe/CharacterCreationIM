@@ -21,6 +21,7 @@ namespace CharacterCreation
 
         public IReadOnlyList<PatronTemplate> Templates => _templates;
         public IEnumerable<PatronOption> Possibilities => _possibilities.Values;
+        public IEnumerable<PatronOption> Weaknesses => _weaknesses.Values;
         public IReadOnlyList<PatronOption> Aspirations => _aspirations;
         public IReadOnlyList<PatronOption> Personalities => _personalities;
         public PatronOption Possibility(string name) => name != null && _possibilities.TryGetValue(name.Trim(), out var item) ? item : null;

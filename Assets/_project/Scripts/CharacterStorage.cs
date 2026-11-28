@@ -9,7 +9,8 @@ namespace CharacterCreation
         {
             Formatting = Formatting.Indented,
             NullValueHandling = NullValueHandling.Ignore,
-            TypeNameHandling = TypeNameHandling.Auto // важно для полиморфных списков (наследников)
+            TypeNameHandling = TypeNameHandling.None,
+            Converters = { new EquipmentDataJsonConverter() }
         };
 
         public static string ToJson(Character c)

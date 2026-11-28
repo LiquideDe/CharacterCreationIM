@@ -41,6 +41,8 @@ namespace CharacterCreation
                     throw new InvalidDataException("Имя в файле не совпадает с именем папки.");
                 patron.Influence ??= new Dictionary<string, int>();
                 patron.PossibilityVariants ??= new List<string>();
+                patron.AdditionalPossibilities ??= new List<string>();
+                patron.AdditionalWeaknesses ??= new List<string>();
                 return true;
             }
             catch (Exception e)
