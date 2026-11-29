@@ -227,7 +227,7 @@ namespace CharacterCreation
                 }
             }
 
-            if ((_isFreeEdit || IsRequireTalent(spec.requireTalent)) && (_isFreeEdit || IsRequireSkill(spec.skill, spec.lvlRequireSkill)) && spec.level < 5)
+            if ((_isFreeEdit || IsRequireTalent(spec.requireTalent)) && (_isFreeEdit || IsRequireSkill(spec.requireSkill, spec.lvlRequireSkill)) && spec.level < 5)
             {
                 int baseCost = (spec.level + 1) * 50;
                 int discount = _isFreeEdit ? 0 : _patronEffects.SpecializationDiscount(_patron, spec.name);
@@ -265,13 +265,19 @@ namespace CharacterCreation
 
         private bool IsRequireSkill(string nameSkill, int levelSkill)
         {
-            if(levelSkill == 0)
+            if (string.IsNullOrEmpty(nameSkill) || levelSkill == 0)
                 return true;
 
-            var skill = _skillDatas.Where(skill => skill.name == nameSkill).First();
-            if(skill.level >= levelSkill)
-                return true;
-            return false;
+            foreach (var skill in _skillDatas)
+                if (string.Compare(skill.name, nameSkill, true) == 0)
+                    return skill.level >= levelSkill;
+
+            foreach (var spec in _specializationDatas)
+                if (string.Compare(spec.name, nameSkill, true) == 0)
+                    return spec.level >= levelSkill;
+
+            Debug.LogWarning($"[SkillUpgradePresenter] requireSkill «{nameSkill}» не найден ни среди навыков, ни среди специализаций.");
+            return true;
         }
 
     }

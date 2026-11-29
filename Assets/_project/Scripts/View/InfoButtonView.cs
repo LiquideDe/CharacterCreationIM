@@ -98,7 +98,7 @@ namespace CharacterCreation
 
                 case RangedWeaponData rangedWeaponData:
                     _infoText += $"Тип оружия: {rangedWeaponData.type}. Специализация: {rangedWeaponData.specialization.specialization} " +
-                        $"({rangedWeaponData.specialization.skill}). Урон: {rangedWeaponData.damage}. Дальность: {rangedWeaponData.range}. " +
+                        $"({rangedWeaponData.specialization.skill}). Урон: {rangedWeaponData.damage}. Дальность: {RangeTranslator.ToText(rangedWeaponData.range)}. " +
                         $"Емкость магазина: {rangedWeaponData.clip}."; break;
 
                 case MeleeWeaponData meleeWeaponData:

@@ -101,6 +101,20 @@ namespace CharacterCreation
                         text += $"\nТребуется талант {item}. ";
                     return text;
 
+                case "requirement_any_talent":
+                    return text = $"\nТребуется один из талантов: {string.Join(" или ", requirement.talents)}. ";
+
+                case "requirement_any_specialization":
+                    return text = $"\nТребуется прокачка одной из специализаций: {string.Join(" или ", requirement.specializations)} на {requirement.amount} пункта. ";
+
+                case "requirement_any_improvement":
+                    var anyImprovement = new List<string>();
+                    if (requirement.skills != null)
+                        anyImprovement.AddRange(requirement.skills);
+                    if (requirement.specializations != null)
+                        anyImprovement.AddRange(requirement.specializations);
+                    return text = $"\nТребуется прокачка одного из умений: {string.Join(" или ", anyImprovement)} на {requirement.amount} пункта. ";
+
                 case "development_requirement_talent":
                     foreach (var item in requirement.talents)
                         text += $"\nПри развитии требуется талант {item}. ";
