@@ -1,4 +1,3 @@
-using Newtonsoft.Json;
 using R3;
 using System;
 using System.Collections;
@@ -67,15 +66,8 @@ namespace CharacterCreation
 
                         try
                         {
-                        // Загружаем как DTO (используем те же настройки, что и в CharacterStorage)
-                            var json = File.ReadAllText(p);
-                            var dto = JsonConvert.DeserializeObject<CharacterDto>(json, new JsonSerializerSettings
-                            {
-                                TypeNameHandling = TypeNameHandling.Auto,
-                                NullValueHandling = NullValueHandling.Ignore
-                            });
-                        // нормализуем коллекции, чтобы не было null
-                            CharacterStorage.EnsureCollections(dto);
+                        // Используем общий загрузчик: он поддерживает и equipmentType, и старый $type.
+                            var dto = CharacterStorage.LoadDtoFromFile(p);
                             e.Header = dto;
                         }
                         catch (Exception ex)

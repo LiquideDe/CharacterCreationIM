@@ -41,7 +41,7 @@ namespace CharacterCreation
                         _text.text += $"<b>{psyPower.name}</b> \n " +
                         $"<b>Варп уровень:</b> {psyPower.warpCharge}.\n" +
                         $"<b>Проверка:</b> {psyPower.testDifficulty}. \n" +
-                        $"<b>Дальность:</b> {psyPower.range}. \n" +
+                        $"<b>Дальность:</b> {RangeTranslator.ToText(psyPower.range)}. \n" +
                         $"<b>Цель:</b> {psyPower.target}. \n" +
                         $"<b>Срок действия:</b> {psyPower.duration}.\n" +
                         $"<b>Описание:</b> {psyPower.description}\n\n";
@@ -51,7 +51,7 @@ namespace CharacterCreation
                         _text.text += $"<b>{psyData.name}</b> \n " +
                         $"<b>Варп уровень:</b> {psyData.warpCharge}.\n" +
                         $"<b>Проверка:</b> {psyData.testDifficulty}. \n" +
-                        $"<b>Дальность:</b> {psyData.range}. \n" +
+                        $"<b>Дальность:</b> {RangeTranslator.ToText(psyData.range)}. \n" +
                         $"<b>Цель:</b> {psyData.target}. \n" +
                         $"<b>Срок действия:</b> {psyData.duration}.\n" +
                         $"<b>Описание:</b> {psyData.description}\n\n";

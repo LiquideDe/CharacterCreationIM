@@ -71,7 +71,7 @@ namespace CharacterCreation
             if(psy.isLesser)
                 _textDescriptionPsy.text = $"Малая психосила \n";
             _textDescriptionPsy.text += $"Цель {psy.target}. \n";
-            _textDescriptionPsy.text += $"Дальность {psy.range}.\n";
+            _textDescriptionPsy.text += $"Дальность {RangeTranslator.ToText(psy.range)}.\n";
             _textDescriptionPsy.text += $"Длительность {psy.duration}.\n";
             _textDescriptionPsy.text += $"Сложность {psy.testDifficulty}. \n";
             _textDescriptionPsy.text += $"Стоимость в варп зарядах {psy.warpCharge}\n\n";

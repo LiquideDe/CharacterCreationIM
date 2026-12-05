@@ -138,6 +138,8 @@ namespace CharacterCreation
         public string specialization;
         public int amount;
         public List<string> talents;
+        public List<string> specializations;
+        public List<string> skills;
     }
 
     [System.Serializable]

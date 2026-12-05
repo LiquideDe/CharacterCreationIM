@@ -117,6 +117,8 @@ namespace CharacterCreation
             IGameCommand cmd = new UpgradeTalentCommand(_character, _currentTalent.TalentData, cost);
             if (string.Compare(_currentTalent.TalentData.name, "Псайкер", true) == 0)
                 cmd = new UpgradePsykerTalentCommand(_character, _currentTalent.TalentData, cost);
+            if (string.Compare(_currentTalent.TalentData.name, "Свой среди чужих", true) == 0)
+                cmd = new UpgradeTalentWithCorruptionCommand(_character, _currentTalent.TalentData, cost, 2);
 
             var ok = cmd.Execute();
             if (!ok)
@@ -316,6 +318,15 @@ namespace CharacterCreation
                 case "requirement_talent":
                     return IsTalents(requirement.talents);
 
+                case "requirement_any_talent":
+                    return IsAnyTalent(requirement.talents);
+
+                case "requirement_any_specialization":
+                    return IsAnySpecialization(requirement.specializations, requirement.amount);
+
+                case "requirement_any_improvement":
+                    return IsAnyImprovement(requirement.skills, requirement.specializations, requirement.amount);
+
                 case "development_requirement_talent":
                     return CheckDevelopmentTalentRequirement(requirement.talents);
 
@@ -400,6 +411,46 @@ namespace CharacterCreation
             
             if(count == talents.Count)
                 return true;
+
+            return false;
+        }
+
+        private bool IsAnyTalent(List<string> talents)
+        {
+            if (talents == null)
+                return true;
+
+            foreach (var talent in talents)
+                foreach (var item in _character.Talents)
+                    if (string.Compare(talent, item.name, true) == 0)
+                        return true;
+
+            return false;
+        }
+
+        private bool IsAnySpecialization(List<string> specializations, int level)
+        {
+            if (specializations == null)
+                return true;
+
+            foreach (var specialization in specializations)
+                if (CheckSpecialization(specialization, level))
+                    return true;
+
+            return false;
+        }
+
+        private bool IsAnyImprovement(List<string> skills, List<string> specializations, int level)
+        {
+            if (skills != null)
+                foreach (var skill in skills)
+                    if (CheckSkill(skill, level))
+                        return true;
+
+            if (specializations != null)
+                foreach (var specialization in specializations)
+                    if (CheckSpecialization(specialization, level))
+                        return true;
 
             return false;
         }
@@ -513,6 +564,46 @@ namespace CharacterCreation
             _character.Experience.Value.experienceSpent -= _xpCost;
             _character.FreeSmallPsyPower.Value -= 1;
             _character.FreePsyPower.Value -= 1;
+            _applied = false;
+        }
+    }
+
+    public sealed class UpgradeTalentWithCorruptionCommand : IGameCommand
+    {
+        private readonly Character _character;
+        private readonly TalentData _talent;
+        private readonly int _xpCost;
+        private readonly int _corruption;
+        private bool _applied;
+
+        public UpgradeTalentWithCorruptionCommand(Character player, TalentData ch, int xpCost, int corruption)
+        {
+            _character = player;
+            _talent = ch;
+            _xpCost = xpCost;
+            _corruption = corruption;
+        }
+
+        public bool Execute()
+        {
+            if (_character.Experience.Value.experiencePoints < _xpCost) return false;
+
+            _character.Experience.Value.experiencePoints -= _xpCost;
+            _character.Experience.Value.experienceSpent += _xpCost;
+            _character.Talents.Add(_talent);
+            _character.CorruptionPoints.Value += _corruption;
+
+            _applied = true;
+            return true;
+        }
+
+        public void Undo()
+        {
+            if (!_applied) return;
+            _character.Talents.Remove(_talent);
+            _character.Experience.Value.experiencePoints += _xpCost;
+            _character.Experience.Value.experienceSpent -= _xpCost;
+            _character.CorruptionPoints.Value -= _corruption;
             _applied = false;
         }
     }

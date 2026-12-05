@@ -21,7 +21,7 @@ namespace CharacterCreation
             IsEmpty = false;
             _textName.text = psyData.name;
             _textWarpCharge.text = psyData.warpCharge.ToString();
-            _textRange.text = psyData.range.ToString();
+            _textRange.text = RangeTranslator.ToText(psyData.range);
             _textTarget.text = psyData.target.ToString();
             _textDuration.text = psyData.duration.ToString();
             _textCheck.text = total.ToString();

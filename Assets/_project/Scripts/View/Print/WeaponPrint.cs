@@ -30,7 +30,7 @@ namespace CharacterCreation
 
         public void SetWeapon(RangedWeaponData weaponData, int total)
         {
-            _textRange.text = weaponData.range.ToString();
+            _textRange.text = RangeTranslator.ToText(weaponData.range);
             _textClip.text = weaponData.clip.ToString();
             SetWeapon(weaponData as MeleeWeaponData, total);
         }
