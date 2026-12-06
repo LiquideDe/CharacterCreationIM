@@ -27,7 +27,7 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
             _subscriptions.Add(_view.ConnectionRequested.Subscribe(ValidateConnectionInput));
             _subscriptions.Add(_view.BackRequested.Subscribe(_ => ReturnToMainMenu()));
 
-            _view.SetStatus("Sandbox ready. Network transport is not configured yet.");
+            _view.SetStatus("Ready. Create a room or enter the master's address and port.");
             _view.SetParticipants("Players: none");
         }
 
