@@ -68,6 +68,9 @@ namespace CharacterCreation
             Replace(c.PsyPowers, d.PsyPowers);
             Replace(c.Skills, d.Skills);
             Replace(c.Specializations, d.Specializations);
+            foreach (var specialization in c.Specializations)
+                if (specialization != null && specialization.skill == "Знания" && specialization.name == "Запретные - Демоны")
+                    specialization.name = "Запретные - Демонология";
             Replace(c.Talents, d.Talents);
             Replace(c.Augmetics, d.Augmetics);
             Replace(c.Mutations, d.Mutations);

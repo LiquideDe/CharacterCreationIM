@@ -1,0 +1,15 @@
+{
+  "name": "Стена щитов",
+  "description": "Когда ты вооружён щитом, ты можешь один раз за раунд перебросить проваленную проверку Парирования.",
+  "requirements": [
+    {
+      "type": "skill_improvement",
+      "skill": "Бой",
+      "amount": 2
+    },
+    {
+      "type": "requirement_talent",
+      "talents": ["Амбидекстрия"]
+    }
+  ]
+}

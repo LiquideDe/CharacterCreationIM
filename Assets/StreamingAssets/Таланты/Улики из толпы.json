@@ -1,0 +1,5 @@
+{
+  "name": "Улики из толпы",
+  "description": "Один раз в день ты можешь перебросить проверку, совершённую для сбора информации у группы людей.",
+  "requirements": [{ "type": "specialization_improvement", "skill": "Взаимопонимание", "specialization": "Сбор сведений", "amount": 1 }]
+}

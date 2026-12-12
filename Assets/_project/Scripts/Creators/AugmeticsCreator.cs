@@ -43,6 +43,7 @@ namespace CharacterCreation
         public int armor;
         public string place;
         public bool mechanicus;
+        public bool cyberneticLimb;
     }
 
     [System.Serializable]

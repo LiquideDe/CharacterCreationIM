@@ -1,0 +1,8 @@
+{
+  "name": "Сила вероучения",
+  "description": "Каждый раз, когда ты тратишь очко судьбы для получения +1 успеха (SL), ты получаешь ещё один дополнительный успех (итого +2 SL вместо +1 SL).",
+  "requirements": [
+    { "type": "requirement_talent", "talents": ["Верующий (Имперский культ)"] },
+    { "type": "specialization_improvement", "skill": "Знания", "specialization": "Богословие", "amount": 2 }
+  ]
+}

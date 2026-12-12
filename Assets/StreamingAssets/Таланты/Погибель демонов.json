@@ -1,0 +1,8 @@
+{
+  "name": "Погибель демонов",
+  "description": "Демоны считают зону, в которой ты находишься, Серьёзной опасностью (Major Hazard) вместо Малой опасности (Minor Hazard, стр. 206 основной книги правил).",
+  "requirements": [
+    { "type": "requirement_talent", "talents": ["Пустой"] },
+    { "type": "skill_improvement", "skill": "Дисциплина", "amount": 2 }
+  ]
+}

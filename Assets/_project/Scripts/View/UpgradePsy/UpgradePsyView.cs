@@ -68,14 +68,23 @@ namespace CharacterCreation
         public void ShowPsy(PsyData psy)
         {
             _textNamePsy.text = psy.name;            
-            if(psy.isLesser)
-                _textDescriptionPsy.text = $"Малая психосила \n";
+            _textDescriptionPsy.text = psy.isLesser ? "Малая психосила \n" : string.Empty;
+            if (!string.IsNullOrWhiteSpace(psy.typeText))
+                _textDescriptionPsy.text += $"Тип: {psy.typeText}\n";
             _textDescriptionPsy.text += $"Цель {psy.target}. \n";
-            _textDescriptionPsy.text += $"Дальность {RangeTranslator.ToText(psy.range)}.\n";
+            _textDescriptionPsy.text += $"Дальность {psy.DisplayRange}.\n";
             _textDescriptionPsy.text += $"Длительность {psy.duration}.\n";
             _textDescriptionPsy.text += $"Сложность {psy.testDifficulty}. \n";
-            _textDescriptionPsy.text += $"Стоимость в варп зарядах {psy.warpCharge}\n\n";
-            _textDescriptionPsy.text = psy.description;
+            _textDescriptionPsy.text += $"Рейтинг варпа {psy.DisplayWarpCharge}\n";
+            if (!string.IsNullOrWhiteSpace(psy.alternativeNames))
+                _textDescriptionPsy.text += $"Другие названия: {psy.alternativeNames}\n";
+            if (psy.experienceCost > 0)
+                _textDescriptionPsy.text += $"Стоимость: {psy.experienceCost} опыта до скидок\n";
+            if (!string.IsNullOrWhiteSpace(psy.requiredPower))
+                _textDescriptionPsy.text += $"Требуется психосила: {psy.requiredPower}\n";
+            if (psy.corruptionOnPurchase > 0)
+                _textDescriptionPsy.text += $"При покупке: +{psy.corruptionOnPurchase} к Порче\n";
+            _textDescriptionPsy.text += $"\n{psy.DisplayDescription}";
 
             _buyButton.gameObject.SetActive(true);
         }

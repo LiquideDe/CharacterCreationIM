@@ -91,6 +91,32 @@ namespace CharacterCreation
             _cd.Dispose();
         }
 
+        public void EnsurePsychicStrike(PsyData catalogPower)
+        {
+            if (PsyPowers.Any(power => power != null && string.Equals(power.name, "Психический удар", StringComparison.OrdinalIgnoreCase)))
+                return;
+            if (catalogPower == null)
+            {
+                Debug.LogError("Не найдена психосила «Психический удар» для автоматической выдачи.");
+                return;
+            }
+            var grantedPower = catalogPower.Copy();
+            grantedPower.grantedByPsyker = true;
+            PsyPowers.Add(grantedPower);
+        }
+
+        public void RemovePsychicStrikeIfNoPsyker()
+        {
+            if (Talents.Any(talent => talent != null && string.Equals(talent.name, "Псайкер", StringComparison.OrdinalIgnoreCase)))
+                return;
+            for (int i = PsyPowers.Count - 1; i >= 0; i--)
+            {
+                var power = PsyPowers[i];
+                if (power != null && power.grantedByPsyker && string.Equals(power.name, "Психический удар", StringComparison.OrdinalIgnoreCase))
+                    PsyPowers.RemoveAt(i);
+            }
+        }
+
         public bool HasPsyDisciplineAccess(string name)
         {
             foreach (var item in _psyDisciplineAccess)
@@ -123,6 +149,12 @@ namespace CharacterCreation
         private void RecalcIsPsyker()
         {
             IsPsyker = Talents.Any(t => string.Compare(t.name,"Псайкер",true)== 0);
+
+            bool hasDenyTheWitch = Talents.Any(t => string.Compare(t.name, "Отвергни ведьмовство", true) == 0);
+            if (IsPsyker && !hasDenyTheWitch)
+                Talents.Add(new TalentData() { name = "Отвергни ведьмовство" });
+            else if (!IsPsyker && hasDenyTheWitch)
+                Talents.Remove(Talents.First(t => string.Compare(t.name, "Отвергни ведьмовство", true) == 0));
         }
     }
 

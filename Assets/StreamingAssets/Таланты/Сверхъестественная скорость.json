@@ -1,0 +1,8 @@
+{
+  "name": "Сверхъестественная скорость",
+  "description": "При совершении Действия «Натиск» (Charge) ты можешь переместиться на одну зону дальше, чем обычно.",
+  "requirements": [
+    { "type": "skill_improvement", "skill": "Бой", "amount": 2 },
+    { "type": "specialization_improvement", "skill": "Атлетика", "specialization": "Бег", "amount": 2 }
+  ]
+}

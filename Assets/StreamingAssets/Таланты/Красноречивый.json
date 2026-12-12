@@ -1,0 +1,5 @@
+{
+  "name": "Красноречивый",
+  "description": "Ты получаешь +1 успех (SL) к проверкам Общения (Обаяние) и Общения (Расспросы).",
+  "requirements": [{ "type": "specialization_improvement", "skill": "Взаимопонимание", "specialization": "Обаяние", "amount": 2 }]
+}
