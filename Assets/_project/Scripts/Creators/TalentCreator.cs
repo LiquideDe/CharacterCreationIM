@@ -137,9 +137,11 @@ namespace CharacterCreation
         public string skill;
         public string specialization;
         public int amount;
+        public int count;
         public List<string> talents;
         public List<string> specializations;
         public List<string> skills;
+        public List<string> augmetics;
     }
 
     [System.Serializable]
@@ -153,6 +155,14 @@ namespace CharacterCreation
         public int currentMultiple;
         public bool uniqeText;
         public bool character_creation_only;
+        public string chosenTarget;
+        [NonSerialized] public bool rankUpgradeUndone;
+
+        [JsonIgnore]
+        public string DisplayName => (string.Equals(name, "Ненависть", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "Одарённый", StringComparison.OrdinalIgnoreCase))
+            ? $"{name} ({(string.IsNullOrWhiteSpace(chosenTarget) ? "не указано" : chosenTarget)})"
+            : name;
     }
 }
 

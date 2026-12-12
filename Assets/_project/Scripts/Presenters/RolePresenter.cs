@@ -160,6 +160,8 @@ namespace CharacterCreation.Background
                         _character.FreePsyPower.Value += 1;
                         _character.FreeSmallPsyPower.Value += 1;
                     }
+                    _finderData.TryGet("Психический удар", out PsyData psychicStrike);
+                    _character.EnsurePsychicStrike(psychicStrike);
                 }
                                    
                 var skills = _view.GetSkills();
@@ -236,6 +238,8 @@ namespace CharacterCreation.Background
             _character.Talents.Add(talentData);
             if (string.Compare(talentData.name, "Псайкер", true) == 0)
             {
+                _finderData.TryGet("Психический удар", out PsyData psychicStrike);
+                _character.EnsurePsychicStrike(psychicStrike);
                 _character.FreePsyPower.Value += 1;
                 _character.FreeSmallPsyPower.Value += 1;
             }

@@ -49,7 +49,64 @@ namespace CharacterCreation
         public string target;
         public string duration;
         public string specialization;
+        public string rangeText;
+        public string warpChargeText;
+        public string alternativeNames;
+        public string typeText;
+        public int corruptionOnPurchase;
+        public int experienceCost;
+        public string requiredPower;
+        public bool grantedByPsyker;
+        public List<PsyTable> tables;
 
+        public PsyData Copy() => (PsyData)MemberwiseClone();
+
+        [Newtonsoft.Json.JsonIgnore]
+        public string DisplayRange => string.IsNullOrWhiteSpace(rangeText) ? RangeTranslator.ToText(range) : rangeText;
+        [Newtonsoft.Json.JsonIgnore]
+        public string DisplayWarpCharge => string.IsNullOrWhiteSpace(warpChargeText) ? warpCharge.ToString() : warpChargeText;
+        [Newtonsoft.Json.JsonIgnore]
+        public string DisplayDescription
+        {
+            get
+            {
+                string result = description ?? string.Empty;
+                if (tables == null) return result;
+                for (int i = 0; i < tables.Count; i++)
+                {
+                    var table = tables[i];
+                    var lines = new List<string>();
+                    if (table?.rows != null)
+                        foreach (var row in table.rows)
+                        {
+                            if (row?.cells == null || row.cells.Count == 0) continue;
+                            var cells = new List<string>();
+                            for (int j = 1; j < row.cells.Count; j++)
+                            {
+                                string heading = table.headers != null && j < table.headers.Count ? table.headers[j] : string.Empty;
+                                cells.Add(string.IsNullOrWhiteSpace(heading) ? row.cells[j] : $"{heading}: {row.cells[j]}");
+                            }
+                            lines.Add(cells.Count == 0 ? row.cells[0] : $"{row.cells[0]} — {string.Join("; ", cells)}");
+                        }
+                    result = result.Replace($"{{{{table:{i}}}}}", string.Join("\n", lines));
+                }
+                return result;
+            }
+        }
+
+    }
+
+    [System.Serializable]
+    public class PsyTable
+    {
+        public List<string> headers;
+        public List<PsyTableRow> rows;
+    }
+
+    [System.Serializable]
+    public class PsyTableRow
+    {
+        public List<string> cells;
     }
 
     [System.Serializable]

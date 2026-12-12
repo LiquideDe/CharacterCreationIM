@@ -120,6 +120,7 @@ namespace CharacterCreation
             _character.Experience.Value.experienceSpent += _xpCost;
             _ch.PlusLevel(_delta);
 
+
             _applied = true;
             return true;
         }

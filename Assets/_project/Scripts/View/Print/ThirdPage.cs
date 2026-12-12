@@ -25,9 +25,9 @@ namespace CharacterCreation
             foreach (TalentData talent in character.Talents)
             {
                 if(talent.description != null && talent.description.Length > 1)
-                    _text.text += $"<b>{talent.name}</b> - {talent.description} \n \n";
+                    _text.text += $"<b>{talent.DisplayName}</b> - {talent.description} \n \n";
                 else if (_finderData.TryGet(talent.name, out TalentData talentData))
-                    _text.text += $"<b>{talent.name}</b> - {talentData.description} \n \n";
+                    _text.text += $"<b>{talent.DisplayName}</b> - {talentData.description} \n \n";
             }
                 
 
@@ -36,25 +36,29 @@ namespace CharacterCreation
                 _text.text += $"<indent=15%><size=150%>Психо-силы:</indent> \n<size=100%>";
                 foreach (PsyData psyPower in character.PsyPowers)
                 {
-                    if(psyPower.description != null & psyPower.description.Length > 1)
+                    if(psyPower.description != null && psyPower.description.Length > 1)
                     {
                         _text.text += $"<b>{psyPower.name}</b> \n " +
-                        $"<b>Варп уровень:</b> {psyPower.warpCharge}.\n" +
+                        $"<b>Варп уровень:</b> {psyPower.DisplayWarpCharge}.\n" +
                         $"<b>Проверка:</b> {psyPower.testDifficulty}. \n" +
-                        $"<b>Дальность:</b> {RangeTranslator.ToText(psyPower.range)}. \n" +
+                        $"<b>Дальность:</b> {psyPower.DisplayRange}. \n" +
                         $"<b>Цель:</b> {psyPower.target}. \n" +
                         $"<b>Срок действия:</b> {psyPower.duration}.\n" +
-                        $"<b>Описание:</b> {psyPower.description}\n\n";
+                        (string.IsNullOrWhiteSpace(psyPower.typeText) ? "" : $"<b>Тип:</b> {psyPower.typeText}.\n") +
+                        (string.IsNullOrWhiteSpace(psyPower.alternativeNames) ? "" : $"<b>Другие названия:</b> {psyPower.alternativeNames}.\n") +
+                        $"<b>Описание:</b> {psyPower.DisplayDescription}\n\n";
                     }
                     else if(_finderData.TryGet(psyPower.name, out PsyData psyData))
                     {
                         _text.text += $"<b>{psyData.name}</b> \n " +
-                        $"<b>Варп уровень:</b> {psyData.warpCharge}.\n" +
+                        $"<b>Варп уровень:</b> {psyData.DisplayWarpCharge}.\n" +
                         $"<b>Проверка:</b> {psyData.testDifficulty}. \n" +
-                        $"<b>Дальность:</b> {RangeTranslator.ToText(psyData.range)}. \n" +
+                        $"<b>Дальность:</b> {psyData.DisplayRange}. \n" +
                         $"<b>Цель:</b> {psyData.target}. \n" +
                         $"<b>Срок действия:</b> {psyData.duration}.\n" +
-                        $"<b>Описание:</b> {psyData.description}\n\n";
+                        (string.IsNullOrWhiteSpace(psyData.typeText) ? "" : $"<b>Тип:</b> {psyData.typeText}.\n") +
+                        (string.IsNullOrWhiteSpace(psyData.alternativeNames) ? "" : $"<b>Другие названия:</b> {psyData.alternativeNames}.\n") +
+                        $"<b>Описание:</b> {psyData.DisplayDescription}\n\n";
                     }
                 }       
             }

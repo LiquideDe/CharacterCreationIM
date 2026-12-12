@@ -24,7 +24,7 @@ namespace CharacterCreation
         private Patron _patron;
         private PsyData _currentPsy;
         private int _currentPsyIdSchool;
-        private List<string> _schools = new List<string>() { "Биомантия", "Прорицание", "Пиромантия", "Телекинез", "Телепатия" };
+        private List<string> _schools = new List<string>() { "Биомантия", "Прорицание", "Пиромантия", "Телекинез", "Телепатия", "Нечестивая демонология", "Священная демонология", "Мороз Пустоты", "Хаос Неделимый", "Нургл", "Слаанеш", "Тзинч", "Возвышенные психосилы" };
         private List<List<PsyData>> _psyDatas = new List<List<PsyData>>();
         private readonly UpgradeItemsListPresenter _upgradeItemsListPresenter;
 
@@ -89,9 +89,7 @@ namespace CharacterCreation
                 return;
             }
 
-            int cost = 100;
-            if (_currentPsy.isLesser)
-                cost = 60;
+            int cost = _currentPsy.experienceCost > 0 ? _currentPsy.experienceCost : (_currentPsy.isLesser ? 60 : 100);
             int discount = _patronEffects.PsyPowerDiscount(_patron);
             cost = Math.Max(0, cost - discount);
             Debug.Log($"[PatronEffects] Психосила «{_currentPsy.name}»: скидка {discount}, итог {cost}.");
@@ -106,7 +104,9 @@ namespace CharacterCreation
                 _audioManager.PlayClick();
                 _psyDatas[_currentPsyIdSchool].Remove(_currentPsy);
                 ConvertPsyToStringAndShow();
-                _upgradeItemsListPresenter.AddUpgrade($"Пси-сила: {_currentPsy.name}", cost, cmd, RefreshPsyPowers);
+                var purchased = _currentPsy;
+                _upgradeItemsListPresenter.AddUpgrade($"Пси-сила: {purchased.name}", cost, cmd, RefreshPsyPowers,
+                    () => string.IsNullOrWhiteSpace(purchased.requiredPower) || !IsCharacterHasNotPsyPower(purchased.requiredPower));
             }
         }
 
@@ -135,11 +135,8 @@ namespace CharacterCreation
         {
             _character = character;
             _patron = _patronEffects.ResolvePatron(character);
-            if(IsCharacterHasNotPsyPower("Психический удар"))
-            {
-                var psyPower = _psyCreator.PsyPowerByName("Психический удар");
-                _character.PsyPowers.Add(psyPower);
-            }
+            if (character.IsPsyker)
+                character.EnsurePsychicStrike(_psyCreator.PsyPowerByName("Психический удар"));
             SetPsyPowers();
             _currentPsyIdSchool = 0;
             ConvertPsyToStringAndShow();
@@ -151,16 +148,12 @@ namespace CharacterCreation
         private void SetPsyPowers()
         {
             _psyDatas.Clear();
-            _psyDatas.Add(new List<PsyData>());
-            _psyDatas.Add(new List<PsyData>());
-            _psyDatas.Add(new List<PsyData>());
-            _psyDatas.Add(new List<PsyData>());
-            _psyDatas.Add(new List<PsyData>());
-            SetPsyInList("Биомантия", _psyDatas[0]);
-            SetPsyInList("Прорицание", _psyDatas[1]);
-            SetPsyInList("Пиромантия", _psyDatas[2]);
-            SetPsyInList("Телекинез", _psyDatas[3]);
-            SetPsyInList("Телепатия", _psyDatas[4]);
+            foreach (var school in _schools)
+            {
+                var powers = new List<PsyData>();
+                _psyDatas.Add(powers);
+                SetPsyInList(school, powers);
+            }
         }
 
         private void SetPsyInList(string school, List<PsyData> psyDatas)
@@ -168,7 +161,8 @@ namespace CharacterCreation
             var list = _psyCreator.PsyPowers.Where(psy => string.Compare(psy.specialization, school, true) == 0);
             foreach (var psyData in list)
             {
-                if (IsCharacterHasNotPsyPower(psyData.name) && (_isFreeEdit || IsCharacterHasSpecialization(school) || psyData.isLesser))
+                if (IsCharacterHasNotPsyPower(psyData.name) && (_isFreeEdit || IsCharacterHasSpecialization(school) || psyData.isLesser) &&
+                    (_isFreeEdit || string.IsNullOrWhiteSpace(psyData.requiredPower) || !IsCharacterHasNotPsyPower(psyData.requiredPower)))
                 {
                     psyDatas.Add(new PsyData()
                     {
@@ -182,6 +176,14 @@ namespace CharacterCreation
                         specialization = psyData.specialization,
                         target = psyData.target,
                         testDifficulty = psyData.testDifficulty,
+                        rangeText = psyData.rangeText,
+                        warpChargeText = psyData.warpChargeText,
+                        alternativeNames = psyData.alternativeNames,
+                        typeText = psyData.typeText,
+                        corruptionOnPurchase = psyData.corruptionOnPurchase,
+                        experienceCost = psyData.experienceCost,
+                        requiredPower = psyData.requiredPower,
+                        tables = psyData.tables,
                     });
                 }
             }
@@ -243,13 +245,17 @@ namespace CharacterCreation
 
         public bool Execute()
         {
+            if (_applied) return false;
+            if (!string.IsNullOrWhiteSpace(_psy.requiredPower) &&
+                !_character.PsyPowers.Any(power => string.Equals(power.name, _psy.requiredPower, StringComparison.OrdinalIgnoreCase)))
+                return false;
             bool enoughExp = _character.Experience.Value.experiencePoints >= _xpCost;
             bool freeLesser = false;
             bool freeBig = false;
-            if(_psy.isLesser && _character.FreeSmallPsyPower.Value > 0)
+            if(_psy.experienceCost <= 0 && _psy.isLesser && _character.FreeSmallPsyPower.Value > 0)
                 freeLesser = true;
 
-            if(!_psy.isLesser && _character.FreePsyPower.Value > 0)
+            if(_psy.experienceCost <= 0 && !_psy.isLesser && _character.FreePsyPower.Value > 0)
                 freeBig = true;
 
             if (!enoughExp && !freeLesser && !freeBig) return false;
@@ -273,6 +279,7 @@ namespace CharacterCreation
                 _character.PsyPowers.Add(_psy);
             }                
 
+            _character.CorruptionPoints.Value += _psy.corruptionOnPurchase;
             _applied = true;
             return true;
         }
@@ -281,6 +288,7 @@ namespace CharacterCreation
         {
             if (!_applied) return;
             _character.PsyPowers.Remove(_psy);
+            _character.CorruptionPoints.Value -= _psy.corruptionOnPurchase;
             if (_usedFreeSmallPoint)
                 _character.FreeSmallPsyPower.Value += 1;
             else if (_usedFreePoint)
