@@ -5,6 +5,7 @@ using R3;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
+using System.Collections.Generic;
 
 namespace OnlineIM
 {
@@ -16,6 +17,12 @@ namespace OnlineIM
         [SerializeField] private GameObject _masterContainer;
         [SerializeField] private Slider _sliderVolume;
         [SerializeField] private AudioSource _musicSource;
+        [SerializeField] private Toggle _toggleBattle;
+        [SerializeField] private Transform _contentCharacters;
+        [SerializeField] private PlayerUICharacterInList _prefabCharacter;
+        [SerializeField] private GameObject _list;
+        [SerializeField] private Button _nextTurn;
+        [SerializeField] private OnlineMapCameraController _cameraController;
 
         private readonly CompositeDisposable _subscriptions = new();
         private Coroutine _mapLoadCoroutine;
@@ -24,6 +31,15 @@ namespace OnlineIM
         private string _requestedMapFileName;
         private string _requestedArtFileName;
         private string _requestedMusicFileName;
+        private readonly Subject<bool> _battleRequested = new();
+        private readonly Subject<Unit> _nextTurnRequested = new();
+        private readonly Subject<InitiativeChange> _initiativeRequested = new();
+        private CompositeDisposable _rowSubscriptions = new();
+        private readonly List<PlayerUICharacterInList> _rows = new();
+        private bool _isMaster;
+        public Observable<bool> BattleRequested => _battleRequested;
+        public Observable<Unit> NextTurnRequested => _nextTurnRequested;
+        public Observable<InitiativeChange> InitiativeRequested => _initiativeRequested;
 
         private void Awake()
         {
@@ -34,15 +50,24 @@ namespace OnlineIM
             }
 
             _subscriptions.Add(_sliderVolume.OnValueChangedAsObservable().Subscribe(ApplyLocalMusicVolume));
+            _subscriptions.Add(_toggleBattle.OnValueChangedAsObservable().Subscribe(value => { if (_isMaster) _battleRequested.OnNext(value); }));
+            _subscriptions.Add(_nextTurn.OnClickAsObservable().Subscribe(_ => { if (_isMaster) _nextTurnRequested.OnNext(Unit.Default); }));
         }
 
         private void OnDestroy()
         {
             _subscriptions.Dispose();
+            _rowSubscriptions.Dispose();
+            _battleRequested.Dispose();
+            _nextTurnRequested.Dispose();
+            _initiativeRequested.Dispose();
         }
 
         public void EnterSession(bool isMaster)
         {
+            _isMaster = isMaster;
+            _toggleBattle.interactable = isMaster;
+            _nextTurn.gameObject.SetActive(isMaster);
             if (_onlineContainer != null)
                 _onlineContainer.SetActive(false);
             else
@@ -54,6 +79,40 @@ namespace OnlineIM
                 Debug.LogError("[OnlineMapView.EnterSession] Master container is not assigned.", this);
 
             Debug.Log($"[OnlineMapView.EnterSession] Board opened. IsMaster:{isMaster}.", this);
+        }
+
+        public void ShowBattle(BattleSnapshot battle)
+        {
+            _rowSubscriptions.Dispose();
+            _rowSubscriptions = new CompositeDisposable();
+            foreach (var row in _rows)
+                if (row != null) Destroy(row.gameObject);
+            _rows.Clear();
+            var active = battle != null && battle.active;
+            _toggleBattle.SetIsOnWithoutNotify(active);
+            _list.SetActive(active);
+            _nextTurn.interactable = _isMaster && active && battle.entries.Count > 0;
+            if (!active) return;
+            foreach (var entry in battle.entries)
+            {
+                var row = Instantiate(_prefabCharacter, _contentCharacters);
+                row.gameObject.SetActive(true);
+                row.Setup(entry.tokenId, entry.name, entry.initiative, entry.tokenId == battle.activeTokenId, _isMaster);
+                _rows.Add(row);
+                _rowSubscriptions.Add(row.FocusRequested.Subscribe(FocusToken));
+                _rowSubscriptions.Add(row.InitiativeChangeRequested.Subscribe(delta => _initiativeRequested.OnNext(new InitiativeChange(row.TokenId, delta))));
+            }
+        }
+
+        private void FocusToken(int tokenId)
+        {
+            foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
+                if (token.ObjectId == tokenId)
+                {
+                    if (_cameraController != null) _cameraController.FocusOn(token.transform.position);
+                    else Debug.LogWarning("[OnlineMapView] Camera controller is not assigned.", this);
+                    return;
+                }
         }
 
         public void SetMap(string fileName)

@@ -53,4 +53,5 @@ namespace CharacterCreation.Vtt.Networking
             ClientConnectionStateChanged?.Invoke(args.ConnectionState.ToString());
         }
     }
+
 }

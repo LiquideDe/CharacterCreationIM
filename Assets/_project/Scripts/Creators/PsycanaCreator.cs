@@ -41,6 +41,7 @@ namespace CharacterCreation
     {
         public string name;
         public string description;
+        public string damage;
         public bool isObvious;
         public bool isLesser;
         public int warpCharge;

@@ -1,4 +1,7 @@
-using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using CharacterCreation.Vtt.Networking;
 using R3;
 using TMPro;
 using UnityEngine;
@@ -18,14 +21,25 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
         [SerializeField] private TMP_InputField portInput;
         [SerializeField] private TMP_InputField inviteCodeInput;
 
+        [Header("Player profile")]
+        [SerializeField] private TMP_InputField playerNameInput;
+        [SerializeField] private Button chooseTokenButton;
+        [SerializeField] private GameObject tokenListObject;
+        [SerializeField] private Transform tokenListContent;
+        [SerializeField] private Button tokenListItemPrefab;
+        [SerializeField] private Button confirmTokenSelectionButton;
+        [SerializeField] private TMP_Text selectedTokenText;
+
         [Header("Output")]
         [SerializeField] private TMP_Text statusText;
         [SerializeField] private TMP_Text participantsText;
 
         private readonly CompositeDisposable _subscriptions = new();
+        private CompositeDisposable _tokenListSubscriptions = new();
         private readonly Subject<Unit> _createRoomRequested = new();
         private readonly Subject<NetworkSandboxConnectionInput> _connectionRequested = new();
         private readonly Subject<Unit> _backRequested = new();
+        private readonly List<string> _selectedTokenFileNames = new();
 
         public Observable<Unit> CreateRoomRequested => _createRoomRequested;
 
@@ -35,14 +49,23 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
 
         private void Awake()
         {
-            SubscribeButton(createRoomButton, RequestRoomCreation, nameof(createRoomButton));
-            SubscribeButton(connectButton, RequestConnection, nameof(connectButton));
-            SubscribeButton(backButton, RequestBackNavigation, nameof(backButton));
+            SubscribeCreateRoomButton();
+            SubscribeConnectButton();
+            SubscribeBackButton();
+            SubscribeChooseTokenButton();
+            SubscribeConfirmTokenSelectionButton();
+
+            if (tokenListItemPrefab != null)
+                tokenListItemPrefab.gameObject.SetActive(false);
+
+            CloseTokenList();
+            UpdateSelectedTokensText();
         }
 
         private void OnDestroy()
         {
             _subscriptions.Dispose();
+            _tokenListSubscriptions.Dispose();
             _createRoomRequested.Dispose();
             _connectionRequested.Dispose();
             _backRequested.Dispose();
@@ -81,7 +104,9 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
             var input = new NetworkSandboxConnectionInput(
                 ReadInput(masterAddressInput, nameof(masterAddressInput)),
                 ReadInput(portInput, nameof(portInput)),
-                ReadInput(inviteCodeInput, nameof(inviteCodeInput)));
+                ReadInput(inviteCodeInput, nameof(inviteCodeInput)),
+                ReadInput(playerNameInput, nameof(playerNameInput)),
+                _selectedTokenFileNames.ToArray());
 
             Debug.Log("[NetworkSandboxView.RequestConnection] Connection requested.", this);
             _connectionRequested.OnNext(input);
@@ -93,15 +118,136 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
             _backRequested.OnNext(Unit.Default);
         }
 
-        private void SubscribeButton(Button button, Action onClick, string buttonName)
+        private void SubscribeCreateRoomButton()
         {
-            if (button == null)
+            if (createRoomButton == null)
             {
-                Debug.LogError($"[NetworkSandboxView.SubscribeButton] Button '{buttonName}' is not assigned.", this);
+                Debug.LogError("[NetworkSandboxView.SubscribeCreateRoomButton] Create-room button is not assigned.", this);
                 return;
             }
 
-            _subscriptions.Add(button.OnClickAsObservable().Subscribe(_ => onClick()));
+            _subscriptions.Add(createRoomButton.OnClickAsObservable().Subscribe(_ => RequestRoomCreation()));
+        }
+
+        private void SubscribeConnectButton()
+        {
+            if (connectButton == null)
+            {
+                Debug.LogError("[NetworkSandboxView.SubscribeConnectButton] Connect button is not assigned.", this);
+                return;
+            }
+
+            _subscriptions.Add(connectButton.OnClickAsObservable().Subscribe(_ => RequestConnection()));
+        }
+
+        private void SubscribeBackButton()
+        {
+            if (backButton == null)
+            {
+                Debug.LogError("[NetworkSandboxView.SubscribeBackButton] Back button is not assigned.", this);
+                return;
+            }
+
+            _subscriptions.Add(backButton.OnClickAsObservable().Subscribe(_ => RequestBackNavigation()));
+        }
+
+        private void SubscribeChooseTokenButton()
+        {
+            if (chooseTokenButton == null)
+            {
+                Debug.LogError("[NetworkSandboxView.SubscribeChooseTokenButton] Choose-token button is not assigned.", this);
+                return;
+            }
+
+            _subscriptions.Add(chooseTokenButton.OnClickAsObservable().Subscribe(_ => OpenTokenList()));
+        }
+
+        private void SubscribeConfirmTokenSelectionButton()
+        {
+            if (confirmTokenSelectionButton == null)
+            {
+                Debug.LogError("[NetworkSandboxView.SubscribeConfirmTokenSelectionButton] Confirm-selection button is not assigned.", this);
+                return;
+            }
+
+            _subscriptions.Add(confirmTokenSelectionButton.OnClickAsObservable().Subscribe(_ => CloseTokenList()));
+        }
+
+        private void OpenTokenList()
+        {
+            if (tokenListObject == null || tokenListContent == null || tokenListItemPrefab == null)
+            {
+                Debug.LogError("[NetworkSandboxView.OpenTokenList] Token-list references are not assigned.", this);
+                return;
+            }
+
+            ClearTokenList();
+            var files = NetworkSandboxTokenCatalog.GetPlayerTokenFileNames();
+            foreach (var fileName in files)
+            {
+                var item = Instantiate(tokenListItemPrefab, tokenListContent);
+                item.gameObject.SetActive(true);
+                var label = item.GetComponentInChildren<TMP_Text>();
+                UpdateTokenListItemLabel(label, fileName);
+
+                _tokenListSubscriptions.Add(item.OnClickAsObservable().Subscribe(_ => ToggleToken(fileName, label)));
+            }
+
+            tokenListObject.SetActive(true);
+            Debug.Log($"[NetworkSandboxView.OpenTokenList] Opened player-token list with {files.Count} items.", this);
+        }
+
+        private void ToggleToken(string fileName, TMP_Text label)
+        {
+            if (_selectedTokenFileNames.Contains(fileName))
+                _selectedTokenFileNames.Remove(fileName);
+            else
+                _selectedTokenFileNames.Add(fileName);
+
+            UpdateTokenListItemLabel(label, fileName);
+            UpdateSelectedTokensText();
+        }
+
+        private void UpdateTokenListItemLabel(TMP_Text label, string fileName)
+        {
+            if (label == null)
+                return;
+
+            var marker = _selectedTokenFileNames.Contains(fileName) ? "✓ " : string.Empty;
+            label.text = marker + Path.GetFileNameWithoutExtension(fileName);
+        }
+
+        private void UpdateSelectedTokensText()
+        {
+            if (selectedTokenText == null)
+                return;
+
+            selectedTokenText.text = _selectedTokenFileNames.Count == 0
+                ? "Токены не выбраны"
+                : $"Выбрано токенов: {_selectedTokenFileNames.Count}";
+        }
+
+        private void CloseTokenList()
+        {
+            ClearTokenList();
+            if (tokenListObject != null)
+                tokenListObject.SetActive(false);
+        }
+
+        private void ClearTokenList()
+        {
+            _tokenListSubscriptions.Dispose();
+            _tokenListSubscriptions = new CompositeDisposable();
+
+            if (tokenListContent == null || tokenListItemPrefab == null)
+                return;
+
+            for (var index = tokenListContent.childCount - 1; index >= 0; index--)
+            {
+                var child = tokenListContent.GetChild(index);
+                if (child != tokenListItemPrefab.transform)
+                    Destroy(child.gameObject);
+            }
         }
 
         private string ReadInput(TMP_InputField input, string inputName)

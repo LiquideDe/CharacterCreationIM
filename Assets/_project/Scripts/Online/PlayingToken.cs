@@ -1,10 +1,14 @@
 using System;
 using System.Collections;
 using System.IO;
+using FishNet.Connection;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.EventSystems;
+using R3;
+using System.Collections.Generic;
 
 namespace OnlineIM
 {
@@ -14,10 +18,43 @@ namespace OnlineIM
         [SerializeField, Min(0.1f)] private float _diameterWorldUnits = 1.25f;
 
         private readonly SyncVar<string> _assetFileName = new();
+        private readonly SyncVar<string> _assetDirectoryName = new();
+        private readonly SyncVar<string> _playerName = new();
         private readonly SyncVar<Vector3> _position = new();
+        private readonly SyncVar<string> _combatSnapshot = new();
+        private readonly Subject<CombatSnapshot> _combatChanged = new();
+        private CombatantStateController _combatants;
+        private string _combatId;
+        private OnlineSessionState _battleSession;
+        public void RegisterBattleSession(OnlineSessionState session) => _battleSession = session;
+        public Observable<CombatSnapshot> CombatChanged => _combatChanged;
+        public CombatSnapshot Combat => string.IsNullOrEmpty(_combatSnapshot.Value) ? null : JsonUtility.FromJson<CombatSnapshot>(_combatSnapshot.Value);
+        public bool CanControl => IsServerInitialized || IsOwner;
         private CircleCollider2D _selectionCollider;
         private Coroutine _spriteLoadCoroutine;
-        private string _requestedAssetFileName;
+        private string _requestedAssetKey;
+        private Vector3 _pointerDownPosition;
+        private Vector3 _dragOffset;
+        private bool _isDragging;
+        private bool _pointerStartedOverUi;
+        private const float DragThresholdPixels = 5f;
+
+        private void OnMouseDown()
+        {
+            _pointerDownPosition = Input.mousePosition;
+            _isDragging = false;
+            _pointerStartedOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            var boardCamera = Camera.main;
+            if (boardCamera == null) return;
+            var screenPosition = _pointerDownPosition;
+            screenPosition.z = transform.position.z - boardCamera.transform.position.z;
+            _dragOffset = transform.position - boardCamera.ScreenToWorldPoint(screenPosition);
+        }
+
+        public string PlayerName => _playerName.Value;
+        public string AssetFileName => _assetFileName.Value;
+        public string AssetDirectoryName => _assetDirectoryName.Value;
+        public Sprite Portrait => _spriteRenderer != null ? _spriteRenderer.sprite : null;
 
         private void Awake()
         {
@@ -30,62 +67,179 @@ namespace OnlineIM
 
             ConfigureSelectionCollider();
             _assetFileName.OnChange += HandleAssetChanged;
+            _assetDirectoryName.OnChange += HandleAssetDirectoryChanged;
             _position.OnChange += (_, next, _) => transform.position = next;
+            _combatSnapshot.OnChange += (_, next, asServer) =>
+            {
+                if (!asServer && !string.IsNullOrEmpty(next))
+                    _combatChanged.OnNext(JsonUtility.FromJson<CombatSnapshot>(next));
+            };
+        }
+
+        public void BindCombatState(CombatantStateController controller, string tokenId)
+        {
+            _combatants = controller;
+            _combatId = tokenId;
+            PublishCombatState();
+        }
+
+        public override void OnStopServer()
+        {
+            if (_battleSession != null) _battleSession.RemoveBattleToken(ObjectId);
+            _battleSession = null;
+            if (_combatants != null && _combatId != null)
+                _combatants.Remove(_combatId);
+            _combatants = null;
+        }
+
+        public void RequestWarpChange(int delta)
+        {
+            if (IsClientInitialized && (delta == -1 || delta == 1))
+                ChangeCombatServerRpc(0, null, delta);
+        }
+
+        public void RequestReload(string weaponName) => ChangeCombatServerRpc(1, weaponName, 0);
+        public void RequestAddMagazine(string weaponName) => ChangeCombatServerRpc(2, weaponName, 0);
+
+        public void RequestHealthChange(bool isDamage, int amount, bool ignoreArmor)
+        {
+            if (IsClientInitialized && amount > 0)
+                ChangeHealthServerRpc(isDamage, amount, ignoreArmor);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void ChangeHealthServerRpc(bool isDamage, int amount, bool ignoreArmor, NetworkConnection sender = null)
+        {
+            if (sender == null || (!sender.IsHost && Owner != sender) || amount <= 0 ||
+                _combatants == null || !_combatants.TryGet(_combatId, out var state))
+                return;
+
+            if (isDamage)
+                _combatants.ApplyDamage(_combatId, ignoreArmor ? amount : Math.Max(0, amount - state.EffectiveArmor));
+            else
+                _combatants.Heal(_combatId, amount);
+            PublishCombatState();
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void ChangeCombatServerRpc(int command, string weaponName, int delta, NetworkConnection sender = null)
+        {
+            if (sender == null || (!sender.IsHost && Owner != sender) || _combatants == null || !_combatants.TryGet(_combatId, out _))
+                return;
+            switch (command)
+            {
+                case 0:
+                    if (delta != -1 && delta != 1) return;
+                    _combatants.ChangeWarpCharges(_combatId, delta);
+                    break;
+                case 1:
+                    if (string.IsNullOrEmpty(weaponName)) return;
+                    _combatants.Reload(_combatId, weaponName);
+                    break;
+                case 2:
+                    if (string.IsNullOrEmpty(weaponName)) return;
+                    _combatants.AddMagazine(_combatId, weaponName);
+                    break;
+                default: return;
+            }
+            PublishCombatState();
+        }
+
+        private void PublishCombatState()
+        {
+            if (_combatants == null || !_combatants.TryGet(_combatId, out var state)) return;
+            var snapshot = new CombatSnapshot { wounds = state.CurrentWounds, maximumWounds = state.MaximumWounds, armor = state.EffectiveArmor, additionalSuccesses = state.AdditionalSuccesses, warp = state.WarpCharges, maximumWarp = state.MaximumWarpCharges };
+            foreach (var pair in state.RangedWeaponAmmoByName)
+                snapshot.ammo.Add(new CombatAmmoSnapshot { name = pair.Key, current = pair.Value.CurrentMagazine, capacity = pair.Value.MagazineCapacity, reserve = pair.Value.ReserveAmmo });
+            _combatSnapshot.Value = JsonUtility.ToJson(snapshot);
         }
 
         public override void OnStartClient()
         {
             transform.position = _position.Value;
             if (!string.IsNullOrWhiteSpace(_assetFileName.Value))
-                RequestSpriteLoad(_assetFileName.Value);
+                RequestSpriteLoad(_assetDirectoryName.Value, _assetFileName.Value);
         }
 
-        public void InitializeOnServer(string assetFileName, Vector3 position)
+        public void InitializeOnServer(string assetDirectoryName, string assetFileName, Vector3 position, string playerName)
         {
+            _assetDirectoryName.Value = assetDirectoryName;
             _assetFileName.Value = assetFileName;
+            _playerName.Value = playerName;
             _position.Value = position;
             transform.position = position;
-            Debug.Log($"[PlayingToken.InitializeOnServer] Created token with '{assetFileName}'.", this);
+            Debug.Log($"[PlayingToken.InitializeOnServer] Created token with '{assetDirectoryName}/{assetFileName}' for '{playerName}'.", this);
         }
 
         private void OnMouseDrag()
         {
             var boardCamera = Camera.main;
-            if (!IsClientInitialized || boardCamera == null)
+            if (!IsClientInitialized || boardCamera == null || _pointerStartedOverUi || !CanControl)
                 return;
 
+            if (!_isDragging)
+            {
+                if ((Input.mousePosition - _pointerDownPosition).sqrMagnitude <= DragThresholdPixels * DragThresholdPixels)
+                    return;
+                _isDragging = true;
+            }
+
             var screenPosition = Input.mousePosition;
-            screenPosition.z = -boardCamera.transform.position.z;
-            var targetPosition = boardCamera.ScreenToWorldPoint(screenPosition);
+            screenPosition.z = transform.position.z - boardCamera.transform.position.z;
+            var targetPosition = boardCamera.ScreenToWorldPoint(screenPosition) + _dragOffset;
             targetPosition.z = transform.position.z;
             RequestMoveServerRpc(targetPosition);
         }
 
-        [ServerRpc(RequireOwnership = false)]
-        private void RequestMoveServerRpc(Vector3 targetPosition)
+        private void OnMouseUpAsButton()
         {
+            if (!IsClientInitialized || _isDragging || _pointerStartedOverUi || (Input.mousePosition - _pointerDownPosition).sqrMagnitude > DragThresholdPixels * DragThresholdPixels ||
+                (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()))
+                return;
+
+            var session = FindFirstObjectByType<OnlineSessionState>();
+            if (session != null)
+                session.ShowTokenCard(this);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void RequestMoveServerRpc(Vector3 targetPosition, NetworkConnection sender = null)
+        {
+            if (sender == null || (!sender.IsHost && Owner != sender))
+            {
+                Debug.LogWarning($"[PlayingToken.RequestMoveServerRpc] Client {sender?.ClientId} cannot move token '{_assetFileName.Value}'.", this);
+                return;
+            }
+
             _position.Value = targetPosition;
         }
 
         private void HandleAssetChanged(string _, string next, bool __)
         {
             if (!string.IsNullOrWhiteSpace(next))
-                RequestSpriteLoad(next);
+                RequestSpriteLoad(_assetDirectoryName.Value, next);
         }
 
-        private void RequestSpriteLoad(string fileName)
+        private void HandleAssetDirectoryChanged(string _, string next, bool __)
         {
-            if (string.Equals(_requestedAssetFileName, fileName, StringComparison.Ordinal))
+            if (!string.IsNullOrWhiteSpace(_assetFileName.Value))
+                RequestSpriteLoad(next, _assetFileName.Value);
+        }
+
+        private void RequestSpriteLoad(string directoryName, string fileName)
+        {
+            var assetKey = $"{directoryName}/{fileName}";
+            if (string.Equals(_requestedAssetKey, assetKey, StringComparison.Ordinal))
                 return;
 
-            _requestedAssetFileName = fileName;
+            _requestedAssetKey = assetKey;
             if (_spriteLoadCoroutine != null)
                 StopCoroutine(_spriteLoadCoroutine);
 
-            _spriteLoadCoroutine = StartCoroutine(LoadSprite(fileName));
+            _spriteLoadCoroutine = StartCoroutine(LoadSprite(directoryName, fileName));
         }
 
-        private IEnumerator LoadSprite(string fileName)
+        private IEnumerator LoadSprite(string directoryName, string fileName)
         {
             if (_spriteRenderer == null)
             {
@@ -93,9 +247,9 @@ namespace OnlineIM
                 yield break;
             }
 
-            if (!OnlineAssetCatalog.TryGetPath(OnlineAssetCatalog.TokensDirectory, fileName, out var path))
+            if (!OnlineAssetCatalog.TryGetPath(directoryName, fileName, out var path))
             {
-                Debug.LogWarning($"[PlayingToken.LoadSprite] Invalid token asset '{fileName}'.", this);
+                Debug.LogWarning($"[PlayingToken.LoadSprite] Invalid token asset '{directoryName}/{fileName}'.", this);
                 yield break;
             }
 

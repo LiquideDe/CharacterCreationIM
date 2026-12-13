@@ -41,10 +41,21 @@ namespace OnlineIM
             ClampCameraToMap();
         }
 
+        public void FocusOn(Vector3 target)
+        {
+            if (_boardCamera == null) return;
+            var position = _boardCamera.transform.position;
+            position.x = target.x;
+            position.y = target.y;
+            _boardCamera.transform.position = position;
+            ClampCameraToMap();
+        }
+
         private void UpdateZoom()
         {
             var scroll = Input.mouseScrollDelta.y;
-            if (!Mathf.Approximately(scroll, 0f))
+            if (!Mathf.Approximately(scroll, 0f) &&
+                (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()))
             {
                 _targetZoom = Mathf.Clamp(
                     _targetZoom - scroll * _zoomStep,

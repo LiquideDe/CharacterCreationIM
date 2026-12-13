@@ -12,6 +12,7 @@ namespace OnlineIM
         public const string AmbientDirectory = "Music/Ambient";
         public const string BattleDirectory = "Music/Battle";
         public const string TokensDirectory = "Tokens";
+        public const string TokensNpcDirectory = "TokensNPC";
 
         private static readonly HashSet<string> ImageExtensions = new() { ".png", ".jpg", ".jpeg" };
         private static readonly HashSet<string> MusicExtensions = new() { ".mp3" };

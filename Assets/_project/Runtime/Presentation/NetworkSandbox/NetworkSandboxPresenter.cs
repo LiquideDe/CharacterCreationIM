@@ -63,6 +63,19 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
                 return;
             }
 
+            if (string.IsNullOrWhiteSpace(input.PlayerName))
+            {
+                _view.SetStatus("Enter a player name before connecting.");
+                return;
+            }
+
+            if (input.TokenFileNames == null || input.TokenFileNames.Length == 0)
+            {
+                _view.SetStatus("Choose at least one token before connecting.");
+                return;
+            }
+
+            NetworkSandboxLocalPlayerProfile.Configure(input.PlayerName, input.TokenFileNames);
             var started = _network.StartClient(input.Host, port);
             _view.SetStatus(started ? "Connection requested." : "Failed to start connection. Check Console.");
         }
