@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using R3;
+using TMPro;
 
 
 
@@ -10,7 +11,7 @@ namespace OnlineIM
     {
         [SerializeField] private Button _buttonClose;
         [SerializeField] private Button _buttonDone;
-        [SerializeField] private InputField _inputField;
+        [SerializeField] private TMP_InputField _inputField;
         [SerializeField] private Toggle _ignoreArmor;
 
         private readonly Subject<HealthInput> _submitted = new();

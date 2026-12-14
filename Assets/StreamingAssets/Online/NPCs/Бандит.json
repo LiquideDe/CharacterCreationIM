@@ -1,0 +1,43 @@
+{
+  "Name": "Бандит",
+  "Rank": "рядовой",
+  "Speed": "Средняя",
+  "CriticalWounds": 0,
+  "Resolve": 1,
+  "Initiative": 7,
+  "Characteristics": [
+    { "Name": "Ближний бой", "Level": 35, "BaseLevel": 35 },
+    { "Name": "Дальний бой", "Level": 35, "BaseLevel": 35 },
+    { "Name": "Сила", "Level": 30, "BaseLevel": 30 },
+    { "Name": "Выносливость", "Level": 40, "BaseLevel": 40 },
+    { "Name": "Ловкость", "Level": 40, "BaseLevel": 40 },
+    { "Name": "Интеллект", "Level": 20, "BaseLevel": 20 },
+    { "Name": "Восприятие", "Level": 30, "BaseLevel": 30 },
+    { "Name": "Сила воли", "Level": 20, "BaseLevel": 20 },
+    { "Name": "Общительность", "Level": 20, "BaseLevel": 20 }
+  ],
+  "Skills": [
+    { "name": "Бой", "characteristic": "Ближний бой", "level": 1 },
+    { "name": "Командование", "characteristic": "Сила воли", "level": 4 },
+    { "name": "Стрельба", "characteristic": "Дальний бой", "level": 1 },
+    { "name": "Скрытность", "characteristic": "Ловкость", "level": 2 }
+  ],
+  "Specializations": [
+    { "name": "Лёгкое оружие", "skill": "Стрельба", "level": 0 },
+    { "name": "Пистолеты", "skill": "Стрельба", "level": 0 },
+    { "name": "Одноручное оружие", "skill": "Бой", "level": 0 }
+  ],
+  "Equipments": [
+    { "equipmentType": "Armor", "name": "Броня бандита", "type": "Броня", "armorPoints": 2, "protectionZones": ["Торс"], "properties": [] },
+    { "equipmentType": "RangedWeapon", "name": "Автоган", "type": "Стрелковое оружие", "specialization": { "skill": "Стрельба", "specialization": "Лёгкое оружие" }, "damage": 6, "range": 36, "clip": 25, "properties": ["Громкое", "Длинная очередь(3)", "Двуручное"], "description": "" },
+    { "equipmentType": "RangedWeapon", "name": "Стаб-пистолет", "type": "Стрелковое оружие", "specialization": { "skill": "Стрельба", "specialization": "Пистолеты" }, "damage": 6, "range": 24, "clip": 10, "properties": ["Короткая очередь", "Удобное", "Громкое"], "description": "" },
+    { "equipmentType": "MeleeWeapon", "name": "Нож", "type": "Холодное оружие", "specialization": { "skill": "Бой", "specialization": "Одноручное оружие" }, "damage": 3, "properties": ["Незаметное", "Метательное (БД)"], "description": "" }
+  ],
+  "Talents": [
+    { "name": "Засада", "description": "Бандит может предпринять проверку Скрытности в ходе своего движения, если у зоны, в которой он находится, есть свойство Укрытие." },
+    { "name": "Наша земля", "description": "Бандит получает +1 к решимости и преимущество в проверках Дисциплины, если сражается на территории своей банды." }
+  ],
+  "PsyPowers": [],
+  "Augmetics": [],
+  "PsyDisciplineAccess": []
+}

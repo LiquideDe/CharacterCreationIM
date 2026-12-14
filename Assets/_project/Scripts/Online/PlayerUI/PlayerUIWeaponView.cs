@@ -86,6 +86,7 @@ namespace OnlineIM
             var snapshot = _token.Combat;
             var weapon = CurrentWeapon;
             var isPsy = weapon == null && _index - _weapons.Count < _powers.Count;
+            UpdateFireModes(weapon as RangedWeaponData);
             _psyGameObject.SetActive(isPsy);
             _ammosGameObject.SetActive(weapon is RangedWeaponData);
             _minusWarpWounds.interactable = _token.CanControl && snapshot != null;
@@ -102,6 +103,38 @@ namespace OnlineIM
             if (weapon is RangedWeaponData && snapshot?.ammo != null)
                 foreach (var ammo in snapshot.ammo)
                     if (ammo.name == weapon.name) { _ammos.text = $"{ammo.current}/{ammo.capacity} (запас: {ammo.reserve})"; break; }
+        }
+
+        private void UpdateFireModes(RangedWeaponData weapon)
+        {
+            var hasLongBurst = HasWeaponProperty(weapon, "Длинная очередь");
+            var hasShortBurst = hasLongBurst || HasWeaponProperty(weapon, "Короткая очередь");
+            var canControl = weapon != null && _token.CanControl;
+
+            _singleFire.interactable = canControl;
+            _semiAutoFire.interactable = canControl && hasShortBurst;
+            _autoFire.interactable = canControl && hasLongBurst;
+
+            if (weapon != null && ((_autoFire.isOn && !hasLongBurst) || (_semiAutoFire.isOn && !hasShortBurst)))
+            {
+                _singleFire.isOn = true;
+                _semiAutoFire.SetIsOnWithoutNotify(false);
+                _autoFire.SetIsOnWithoutNotify(false);
+            }
+        }
+
+        private static bool HasWeaponProperty(RangedWeaponData weapon, string propertyName)
+        {
+            if (weapon?.properties == null) return false;
+            foreach (var property in weapon.properties)
+            {
+                if (string.IsNullOrWhiteSpace(property)) continue;
+                var name = property.Trim();
+                var parameterIndex = name.IndexOf('(');
+                if (parameterIndex >= 0) name = name.Substring(0, parameterIndex).Trim();
+                if (string.Equals(name, propertyName, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         private string GetPowerDamage(PsyData power)

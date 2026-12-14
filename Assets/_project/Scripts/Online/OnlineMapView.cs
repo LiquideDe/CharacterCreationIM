@@ -31,6 +31,9 @@ namespace OnlineIM
         private string _requestedMapFileName;
         private string _requestedArtFileName;
         private string _requestedMusicFileName;
+        private int _requestedMusicSequence = -1;
+        private readonly Subject<Unit> _musicFinished = new();
+        public Observable<Unit> MusicFinished => _musicFinished;
         private readonly Subject<bool> _battleRequested = new();
         private readonly Subject<Unit> _nextTurnRequested = new();
         private readonly Subject<InitiativeChange> _initiativeRequested = new();
@@ -61,6 +64,7 @@ namespace OnlineIM
             _battleRequested.Dispose();
             _nextTurnRequested.Dispose();
             _initiativeRequested.Dispose();
+            _musicFinished.Dispose();
         }
 
         public void EnterSession(bool isMaster)
@@ -133,12 +137,46 @@ namespace OnlineIM
             RestartCoroutine(ref _artLoadCoroutine, LoadSprite(fileName, OnlineAssetCatalog.MapArtsDirectory, false));
         }
 
-        public void PlayMusic(string fileName)
+        public void SetArtVisible(bool visible)
         {
-            if (string.Equals(_requestedMusicFileName, fileName, System.StringComparison.Ordinal))
+            if (_artMap != null)
+                _artMap.gameObject.SetActive(visible);
+            else
+                Debug.LogError("[OnlineMapView] Art map image is not assigned.", this);
+        }
+
+        public void ClearMap()
+        {
+            if (_mapLoadCoroutine != null) StopCoroutine(_mapLoadCoroutine);
+            _mapLoadCoroutine = null;
+            _requestedMapFileName = null;
+            if (_map != null) _map.sprite = null;
+        }
+
+        public void ClearArt()
+        {
+            if (_artLoadCoroutine != null) StopCoroutine(_artLoadCoroutine);
+            _artLoadCoroutine = null;
+            _requestedArtFileName = null;
+            if (_artMap != null) _artMap.sprite = null;
+        }
+
+        public void StopMusic()
+        {
+            if (_musicLoadCoroutine != null) StopCoroutine(_musicLoadCoroutine);
+            _musicLoadCoroutine = null;
+            _requestedMusicFileName = null;
+            _requestedMusicSequence = -1;
+            if (_musicSource != null) { _musicSource.Stop(); _musicSource.clip = null; }
+        }
+
+        public void PlayMusic(string fileName, int sequence)
+        {
+            if (_requestedMusicSequence == sequence && string.Equals(_requestedMusicFileName, fileName, System.StringComparison.Ordinal))
                 return;
 
             _requestedMusicFileName = fileName;
+            _requestedMusicSequence = sequence;
             if (_musicSource != null)
                 _musicSource.Stop();
 
@@ -249,8 +287,14 @@ namespace OnlineIM
             }
 
             _musicSource.clip = DownloadHandlerAudioClip.GetContent(request);
+            _musicSource.loop = false;
             _musicSource.Play();
             Debug.Log($"[OnlineMapView.LoadMusic] Playing '{fileName}'.", this);
+            yield return null;
+            while (_musicSource != null && _musicSource.isPlaying)
+                yield return null;
+            if (_isMaster && _musicSource != null && _musicSource.clip != null)
+                _musicFinished.OnNext(Unit.Default);
         }
     }
 }

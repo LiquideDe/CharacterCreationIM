@@ -12,6 +12,7 @@ namespace OnlineIM
     public sealed class OnlineSessionState : NetworkBehaviour
     {
         private const int MaxPlayerTokens = 16;
+        private const string EmptyAsset = "\u0001";
 
         [SerializeField] private OnlineMapView _mapView;
         [SerializeField] private OnlineMasterView _masterView;
@@ -19,21 +20,28 @@ namespace OnlineIM
 
         private readonly SyncVar<string> _mapFileName = new();
         private readonly SyncVar<string> _artFileName = new();
+        private readonly SyncVar<bool> _artVisible = new();
         private readonly SyncVar<string> _musicFileName = new();
+        private readonly List<string> _playlist = new();
+        private int _playlistIndex;
+        private int _musicSequence;
         private readonly SyncVar<string> _battleSnapshot = new();
         private readonly BattleSnapshot _serverBattle = new();
         private readonly Dictionary<int, BattleEntry> _battleTokens = new();
         private int _nextBattleOrder;
         private CompositeDisposable _masterSubscriptions = new();
         private readonly Dictionary<int, List<PlayingToken>> _playerTokensByClientId = new();
+        private readonly Dictionary<int, string> _playerNamesByClientId = new();
         private readonly CharacterCatalog _characterCatalog = new();
         private readonly NpcCatalog _npcCatalog = new();
         private readonly CombatantStateController _combatants = new();
+        private readonly OnlineSaveStorage _saveStorage = new();
 
         private void Awake()
         {
             _mapFileName.OnChange += (_, next, _) => ApplyMap(next);
             _artFileName.OnChange += (_, next, _) => ApplyArt(next);
+            _artVisible.OnChange += (_, next, _) => ApplyArtVisibility(next);
             _musicFileName.OnChange += (_, next, _) => ApplyMusic(next);
             _battleSnapshot.OnChange += (_, next, asServer) => { if (!asServer) ApplyBattle(next); };
         }
@@ -50,14 +58,18 @@ namespace OnlineIM
 
             _masterSubscriptions.Dispose();
             _masterSubscriptions = new CompositeDisposable();
-            _masterSubscriptions.Add(_masterView.AmbientRequested.Subscribe(_ => SelectAmbientTrack()));
-            _masterSubscriptions.Add(_masterView.BattleRequested.Subscribe(_ => SelectBattleTrack()));
+            _masterSubscriptions.Add(_masterView.MusicFolderRequested.Subscribe(SelectMusicFolder));
+            _masterSubscriptions.Add(_mapView.MusicFinished.Subscribe(_ => PlayNextTrack()));
             _masterSubscriptions.Add(_masterView.TokenRequested.Subscribe(CreateToken));
             _masterSubscriptions.Add(_masterView.MapRequested.Subscribe(SelectMap));
             _masterSubscriptions.Add(_masterView.ArtRequested.Subscribe(SelectArt));
+            _masterSubscriptions.Add(_masterView.ArtVisibilityRequested.Subscribe(SetArtVisibility));
+            _masterSubscriptions.Add(_masterView.SaveRequested.Subscribe(SaveSession));
+            _masterSubscriptions.Add(_masterView.LoadRequested.Subscribe(LoadSession));
             _masterSubscriptions.Add(_mapView.BattleRequested.Subscribe(SetBattle));
             _masterSubscriptions.Add(_mapView.NextTurnRequested.Subscribe(_ => NextTurn()));
             _masterSubscriptions.Add(_mapView.InitiativeRequested.Subscribe(ChangeInitiative));
+            SetArtVisibility(_masterView.IsArtVisible);
             PublishBattle();
             Debug.Log("[OnlineSessionState.OnStartServer] Master commands subscribed.", this);
         }
@@ -71,6 +83,10 @@ namespace OnlineIM
             _serverBattle.active = false;
             _serverBattle.activeTokenId = -1;
             _nextBattleOrder = 0;
+            _playlist.Clear();
+            _playlistIndex = 0;
+            _playerTokensByClientId.Clear();
+            _playerNamesByClientId.Clear();
         }
 
         public override void OnStartClient()
@@ -87,6 +103,7 @@ namespace OnlineIM
                 _npcCatalog.Load();
             ApplyMap(_mapFileName.Value);
             ApplyArt(_artFileName.Value);
+            ApplyArtVisibility(_artVisible.Value);
             ApplyMusic(_musicFileName.Value);
             ApplyBattle(_battleSnapshot.Value);
             SubmitLocalPlayerProfile();
@@ -109,7 +126,7 @@ namespace OnlineIM
                     return;
                 if (_npcCatalog.TryGetByTokenFileName(token.AssetFileName, out var npc))
                 {
-                    _playerUIView.ShowNpc(npc, token.Portrait);
+                    _playerUIView.ShowNpc(npc, token.Portrait, token.NpcNumber);
                     _playerUIView.BindToken(token, npc.Equipments, npc.PsyPowers);
                 }
                 else
@@ -127,28 +144,39 @@ namespace OnlineIM
             }
         }
 
-        private void SelectAmbientTrack()
+        private void SelectMusicFolder(string folderName)
         {
-            SelectRandomTrack(OnlineAssetCatalog.AmbientDirectory);
-        }
-
-        private void SelectBattleTrack()
-        {
-            SelectRandomTrack(OnlineAssetCatalog.BattleDirectory);
-        }
-
-        private void SelectRandomTrack(string directoryName)
-        {
-            var tracks = OnlineAssetCatalog.GetSupportedFileNames(directoryName);
-            if (tracks.Count == 0)
+            if (!OnlineAssetCatalog.GetMusicFolderNames().Contains(folderName))
             {
-                Debug.LogWarning($"[OnlineSessionState.SelectRandomTrack] No tracks in '{directoryName}'.", this);
+                Debug.LogWarning($"[OnlineSessionState] Unknown music folder '{folderName}'.", this);
                 return;
             }
+            var tracks = OnlineAssetCatalog.GetSupportedFileNames(Path.Combine(OnlineAssetCatalog.MusicDirectory, folderName));
+            if (tracks.Count == 0)
+            {
+                Debug.LogWarning($"[OnlineSessionState] No MP3 tracks in '{folderName}'.", this);
+                return;
+            }
+            _playlist.Clear();
+            foreach (var track in tracks)
+                _playlist.Add(Path.Combine(folderName, track).Replace('\\', '/'));
+            for (var i = _playlist.Count - 1; i > 0; i--)
+            {
+                var swapIndex = Random.Range(0, i + 1);
+                var track = _playlist[i];
+                _playlist[i] = _playlist[swapIndex];
+                _playlist[swapIndex] = track;
+            }
+            _playlistIndex = 0;
+            PlayNextTrack();
+        }
 
-            var musicSubdirectory = directoryName.Substring(OnlineAssetCatalog.MusicDirectory.Length + 1);
-            _musicFileName.Value = Path.Combine(musicSubdirectory, tracks[Random.Range(0, tracks.Count)]).Replace('\\', '/');
-            Debug.Log($"[OnlineSessionState.SelectRandomTrack] Selected '{_musicFileName.Value}'.", this);
+        private void PlayNextTrack()
+        {
+            if (_playlist.Count == 0) return;
+            var track = _playlist[_playlistIndex];
+            _playlistIndex = (_playlistIndex + 1) % _playlist.Count;
+            _musicFileName.Value = JsonUtility.ToJson(new MusicSelection { path = track, sequence = ++_musicSequence });
         }
 
         private void SelectMap(string fileName)
@@ -157,10 +185,157 @@ namespace OnlineIM
             Debug.Log($"[OnlineSessionState.SelectMap] Selected '{fileName}'.", this);
         }
 
+        private void SaveSession(string saveName)
+        {
+            try
+            {
+                var save = new OnlineSaveData
+                {
+                    name = saveName,
+                    map = _mapFileName.Value,
+                    art = _artFileName.Value,
+                    artVisible = _artVisible.Value,
+                    battleActive = _serverBattle.active,
+                    playlist = new List<string>(_playlist),
+                    playlistIndex = _playlistIndex
+                };
+                var tokens = FindObjectsByType<PlayingToken>(FindObjectsSortMode.None);
+                foreach (var token in tokens)
+                {
+                    if (!token.IsServerInitialized || !_battleTokens.TryGetValue(token.ObjectId, out var entry)) continue;
+                    token.TryCaptureCombat(out var combat, out var baseArmor, out var coverArmor);
+                    if (entry.tokenId == _serverBattle.activeTokenId) save.activeTokenIndex = save.tokens.Count;
+                    save.tokens.Add(new OnlineSavedToken
+                    {
+                        directory = token.AssetDirectoryName,
+                        fileName = token.AssetFileName,
+                        playerName = token.PlayerName,
+                        npcNumber = token.NpcNumber,
+                        position = token.transform.position,
+                        initiative = entry.initiative,
+                        order = entry.order,
+                        combat = combat,
+                        baseArmor = baseArmor,
+                        coverArmor = coverArmor
+                    });
+                }
+                if (!_saveStorage.TryAdd(save))
+                    Debug.LogWarning($"[OnlineSessionState] Save '{saveName}' already exists or has an invalid name.", this);
+                else
+                    Debug.Log($"[OnlineSessionState] Saved '{saveName}' ({save.tokens.Count} tokens).", this);
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogError($"[OnlineSessionState] Could not save '{saveName}': {exception}", this);
+            }
+        }
+
+        private void LoadSession(string saveName)
+        {
+            try
+            {
+                if (!_saveStorage.TryGet(saveName, out var save))
+                {
+                    Debug.LogWarning($"[OnlineSessionState] Save '{saveName}' was not found.", this);
+                    return;
+                }
+                if (!ValidateSave(save, out var error))
+                {
+                    Debug.LogError($"[OnlineSessionState] Cannot load '{saveName}': {error}", this);
+                    return;
+                }
+
+                _serverBattle.active = false;
+                foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
+                    if (token.IsServerInitialized) ServerManager.Despawn(token.NetworkObject);
+                _battleTokens.Clear();
+                _serverBattle.entries.Clear();
+                _serverBattle.activeTokenId = -1;
+                _nextBattleOrder = 0;
+                foreach (var tokens in _playerTokensByClientId.Values) tokens.Clear();
+
+                var restored = new List<PlayingToken>();
+                foreach (var savedToken in save.tokens)
+                {
+                    NetworkConnection owner = null;
+                    if (!string.IsNullOrEmpty(savedToken.playerName))
+                        foreach (var pair in _playerNamesByClientId)
+                            if (string.Equals(pair.Value, savedToken.playerName, System.StringComparison.OrdinalIgnoreCase) &&
+                                ServerManager.Clients.TryGetValue(pair.Key, out var connection) && connection.IsValid)
+                            {
+                                owner = connection;
+                                break;
+                            }
+                    var token = CreateServerToken(new OnlineTokenAsset(savedToken.directory, savedToken.fileName), owner, savedToken.playerName, savedToken);
+                    restored.Add(token);
+                    if (owner != null && _playerTokensByClientId.TryGetValue(owner.ClientId, out var playerTokens)) playerTokens.Add(token);
+                }
+
+                _mapFileName.Value = string.IsNullOrEmpty(save.map) || save.map == EmptyAsset ? EmptyAsset : save.map;
+                _artFileName.Value = string.IsNullOrEmpty(save.art) || save.art == EmptyAsset ? EmptyAsset : save.art;
+                ApplyMap(_mapFileName.Value);
+                ApplyArt(_artFileName.Value);
+                SetArtVisibility(save.artVisible);
+                _masterView.SetArtToggle(save.artVisible);
+                _playlist.Clear();
+                if (save.playlist != null) _playlist.AddRange(save.playlist);
+                _playlistIndex = _playlist.Count > 0 ? save.playlistIndex % _playlist.Count : 0;
+                _serverBattle.active = save.battleActive;
+                if (_serverBattle.active)
+                {
+                    _serverBattle.entries.AddRange(_battleTokens.Values);
+                    SortBattle();
+                    if (save.activeTokenIndex >= 0 && save.activeTokenIndex < restored.Count)
+                        _serverBattle.activeTokenId = restored[save.activeTokenIndex].ObjectId;
+                    else if (_serverBattle.entries.Count > 0)
+                        _serverBattle.activeTokenId = _serverBattle.entries[0].tokenId;
+                }
+                PublishBattle();
+                Debug.Log($"[OnlineSessionState] Loaded '{saveName}' ({restored.Count} tokens).", this);
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogError($"[OnlineSessionState] Could not load '{saveName}': {exception}", this);
+            }
+        }
+
+        private bool ValidateSave(OnlineSaveData save, out string error)
+        {
+            error = null;
+            if (save == null || save.version != 1 || save.tokens == null || _masterView.TokenPrefab == null)
+                error = "Invalid save, unsupported version, or missing token prefab.";
+            else if ((!string.IsNullOrEmpty(save.map) && save.map != EmptyAsset && !OnlineAssetCatalog.TryGetPath(OnlineAssetCatalog.MapBacksDirectory, save.map, out _)) ||
+                     (!string.IsNullOrEmpty(save.art) && save.art != EmptyAsset && !OnlineAssetCatalog.TryGetPath(OnlineAssetCatalog.MapArtsDirectory, save.art, out _)))
+                error = "Saved map or art file is missing.";
+            else if (save.playlistIndex < 0 || (save.playlist != null && save.playlist.Exists(path => !OnlineAssetCatalog.TryGetPath(OnlineAssetCatalog.MusicDirectory, path, out _))))
+                error = "Saved playlist is invalid or a music file is missing.";
+            else
+                foreach (var token in save.tokens)
+                {
+                    if (token == null || !IsAllowedTokenDirectory(token.directory) || !OnlineAssetCatalog.TryGetPath(token.directory, token.fileName, out _))
+                    { error = "A saved token image is missing or invalid."; break; }
+                    if (token.combat != null && ((token.directory == OnlineAssetCatalog.TokensDirectory && !_characterCatalog.TryGetByTokenFileName(token.fileName, out _)) ||
+                        (token.directory == OnlineAssetCatalog.TokensNpcDirectory && !_npcCatalog.TryGetByTokenFileName(token.fileName, out _))))
+                    { error = $"Character data for '{token.fileName}' is missing."; break; }
+                }
+            return error == null;
+        }
+
         private void SelectArt(string fileName)
         {
             _artFileName.Value = fileName;
             Debug.Log($"[OnlineSessionState.SelectArt] Selected '{fileName}'.", this);
+        }
+
+        private void SetArtVisibility(bool visible)
+        {
+            _artVisible.Value = visible;
+            ApplyArtVisibility(visible);
+        }
+
+        private void ApplyArtVisibility(bool visible)
+        {
+            if (_mapView != null) _mapView.SetArtVisible(visible);
         }
 
         private void CreateToken(OnlineTokenAsset asset)
@@ -196,6 +371,29 @@ namespace OnlineIM
                 return;
             }
 
+            foreach (var pair in _playerNamesByClientId)
+                if (pair.Key != sender.ClientId && ServerManager.Clients.ContainsKey(pair.Key) && string.Equals(pair.Value, normalizedName, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    Debug.LogWarning($"[OnlineSessionState] Player name '{normalizedName}' is already in use.", this);
+                    return;
+                }
+
+            var restoredTokens = new List<PlayingToken>();
+            foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
+                if (token.IsServerInitialized && !string.IsNullOrEmpty(token.PlayerName) &&
+                    string.Equals(token.PlayerName, normalizedName, System.StringComparison.OrdinalIgnoreCase) &&
+                    (token.Owner == null || !token.Owner.IsValid))
+                {
+                    token.GiveOwnership(sender);
+                    restoredTokens.Add(token);
+                }
+            if (restoredTokens.Count > 0)
+            {
+                _playerNamesByClientId[sender.ClientId] = normalizedName;
+                _playerTokensByClientId[sender.ClientId] = restoredTokens;
+                return;
+            }
+
             var playerTokens = new List<PlayingToken>();
             foreach (var tokenFileName in tokenFileNames)
             {
@@ -220,6 +418,7 @@ namespace OnlineIM
             }
 
             _playerTokensByClientId.Add(sender.ClientId, playerTokens);
+            _playerNamesByClientId[sender.ClientId] = normalizedName;
         }
 
         private void SubmitLocalPlayerProfile()
@@ -230,7 +429,7 @@ namespace OnlineIM
             RequestPlayerTokensServerRpc(playerName, tokenFileNames);
         }
 
-        private PlayingToken CreateServerToken(OnlineTokenAsset asset, NetworkConnection owner, string playerName)
+        private PlayingToken CreateServerToken(OnlineTokenAsset asset, NetworkConnection owner, string playerName, OnlineSavedToken saved = null)
         {
             if (_masterView == null || _masterView.TokenPrefab == null)
             {
@@ -247,7 +446,10 @@ namespace OnlineIM
             // Tokens must stay independent from the map transform. Otherwise a scale
             // applied to the map also scales token coordinates and sprite sizes.
             var token = Instantiate(_masterView.TokenPrefab);
-            token.InitializeOnServer(asset.DirectoryName, asset.FileName, Vector3.zero, playerName);
+            var npcNumber = asset.DirectoryName == OnlineAssetCatalog.TokensNpcDirectory
+                ? (saved != null && saved.npcNumber > 0 ? saved.npcNumber : GetNextNpcNumber(asset.FileName))
+                : 0;
+            token.InitializeOnServer(asset.DirectoryName, asset.FileName, saved != null ? saved.position : Vector3.zero, playerName, npcNumber);
             var tokenId = System.Guid.NewGuid().ToString("N");
             CombatantState state = null;
             var initiative = 0;
@@ -257,7 +459,7 @@ namespace OnlineIM
             {
                 state = _combatants.CreateForNpc(tokenId, npc);
                 equipment = npc.Equipments;
-                displayName = npc.Name;
+                displayName = $"{npc.Name} {npcNumber}";
                 initiative = npc.Initiative ?? CalculateInitiative(npc.Characteristics);
             }
             else if (asset.DirectoryName == OnlineAssetCatalog.TokensDirectory && _characterCatalog.TryGetByTokenFileName(asset.FileName, out var character))
@@ -274,11 +476,20 @@ namespace OnlineIM
                         if (item is CharacterCreation.RangedWeaponData ranged && !string.IsNullOrWhiteSpace(ranged.name) && !state.RangedWeaponAmmoByName.ContainsKey(ranged.name))
                             _combatants.SetRangedWeaponAmmo(tokenId, ranged.name, ranged.clip, ranged.clip, (int)System.Math.Min(int.MaxValue, (long)System.Math.Max(0, ranged.clip) * 2));
                 token.BindCombatState(_combatants, tokenId);
+                if (saved?.combat != null) token.RestoreCombat(saved.combat, saved.baseArmor, saved.coverArmor);
             }
             else
                 Debug.LogWarning($"[OnlineSessionState] Combat data not found: {asset.FileName}");
+            if (npcNumber > 0 && displayName == Path.GetFileNameWithoutExtension(asset.FileName))
+                displayName = $"{displayName} {npcNumber}";
             ServerManager.Spawn(token.NetworkObject, owner);
             var battleEntry = new BattleEntry { tokenId = token.ObjectId, name = displayName, initiative = initiative, order = _nextBattleOrder++ };
+            if (saved != null)
+            {
+                battleEntry.initiative = saved.initiative;
+                battleEntry.order = saved.order;
+                _nextBattleOrder = System.Math.Max(_nextBattleOrder, saved.order + 1);
+            }
             _battleTokens[token.ObjectId] = battleEntry;
             token.RegisterBattleSession(this);
             if (_serverBattle.active)
@@ -290,6 +501,18 @@ namespace OnlineIM
             }
             Debug.Log($"[OnlineSessionState.CreateServerToken] Created '{asset.FileName}' for '{playerName}'.", this);
             return token;
+        }
+
+        private int GetNextNpcNumber(string fileName)
+        {
+            var used = new HashSet<int>();
+            foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
+                if (token.IsServerInitialized && token.AssetDirectoryName == OnlineAssetCatalog.TokensNpcDirectory &&
+                    string.Equals(token.AssetFileName, fileName, System.StringComparison.Ordinal) && token.NpcNumber > 0)
+                    used.Add(token.NpcNumber);
+            var number = 1;
+            while (used.Contains(number)) number++;
+            return number;
         }
 
         private static int CalculateInitiative(IEnumerable<CharacterCreation.Characteristic> characteristics)
@@ -348,6 +571,14 @@ namespace OnlineIM
             PublishBattle();
         }
 
+        public void UnregisterToken(PlayingToken token)
+        {
+            if (token == null) return;
+            RemoveBattleToken(token.ObjectId);
+            foreach (var tokens in _playerTokensByClientId.Values)
+                tokens.Remove(token);
+        }
+
         private void SortBattle()
         {
             _serverBattle.entries.Sort((a, b) => { var result = b.initiative.CompareTo(a.initiative); return result != 0 ? result : a.order.CompareTo(b.order); });
@@ -374,20 +605,32 @@ namespace OnlineIM
 
         private void ApplyMap(string fileName)
         {
-            if (_mapView != null && !string.IsNullOrWhiteSpace(fileName))
-                _mapView.SetMap(fileName);
+            if (_mapView == null) return;
+            if (fileName == EmptyAsset) _mapView.ClearMap();
+            else if (!string.IsNullOrWhiteSpace(fileName)) _mapView.SetMap(fileName);
         }
 
         private void ApplyArt(string fileName)
         {
-            if (_mapView != null && !string.IsNullOrWhiteSpace(fileName))
-                _mapView.SetArt(fileName);
+            if (_mapView == null) return;
+            if (fileName == EmptyAsset) _mapView.ClearArt();
+            else if (!string.IsNullOrWhiteSpace(fileName)) _mapView.SetArt(fileName);
         }
 
-        private void ApplyMusic(string fileName)
+        private void ApplyMusic(string selectionJson)
         {
-            if (_mapView != null && !string.IsNullOrWhiteSpace(fileName))
-                _mapView.PlayMusic(fileName);
+            if (_mapView == null) return;
+            if (string.IsNullOrWhiteSpace(selectionJson)) { _mapView.StopMusic(); return; }
+            var selection = JsonUtility.FromJson<MusicSelection>(selectionJson);
+            if (selection != null && !string.IsNullOrWhiteSpace(selection.path))
+                _mapView.PlayMusic(selection.path, selection.sequence);
+        }
+
+        [System.Serializable]
+        private sealed class MusicSelection
+        {
+            public string path;
+            public int sequence;
         }
     }
 }

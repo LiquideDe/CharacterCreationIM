@@ -9,6 +9,10 @@ namespace OnlineIM
         public int wounds;
         public int maximumWounds;
         public int armor;
+        public int baseArmor;
+        public int coverSettingsVersion;
+        public int coverValue;
+        public bool coverEnabled;
         public int additionalSuccesses;
         public int warp;
         public int maximumWarp;

@@ -17,6 +17,21 @@ namespace OnlineIM
         private static readonly HashSet<string> ImageExtensions = new() { ".png", ".jpg", ".jpeg" };
         private static readonly HashSet<string> MusicExtensions = new() { ".mp3" };
 
+        public static List<string> GetMusicFolderNames()
+        {
+            var root = Path.Combine(Application.streamingAssetsPath, "Online", MusicDirectory);
+            var result = new List<string>();
+            if (!Directory.Exists(root))
+            {
+                Debug.LogWarning($"[OnlineAssetCatalog] Music directory '{root}' does not exist.");
+                return result;
+            }
+            foreach (var directory in Directory.GetDirectories(root))
+                result.Add(Path.GetFileName(directory));
+            result.Sort(System.StringComparer.Ordinal);
+            return result;
+        }
+
         public static List<string> GetSupportedFileNames(string directoryName)
         {
             var directoryPath = Path.Combine(Application.streamingAssetsPath, "Online", directoryName);

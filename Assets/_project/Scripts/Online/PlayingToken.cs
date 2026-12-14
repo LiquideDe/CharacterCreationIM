@@ -20,16 +20,20 @@ namespace OnlineIM
         private readonly SyncVar<string> _assetFileName = new();
         private readonly SyncVar<string> _assetDirectoryName = new();
         private readonly SyncVar<string> _playerName = new();
+        private readonly SyncVar<int> _npcNumber = new();
         private readonly SyncVar<Vector3> _position = new();
         private readonly SyncVar<string> _combatSnapshot = new();
         private readonly Subject<CombatSnapshot> _combatChanged = new();
+        private readonly Subject<Unit> _removed = new();
         private CombatantStateController _combatants;
         private string _combatId;
         private OnlineSessionState _battleSession;
         public void RegisterBattleSession(OnlineSessionState session) => _battleSession = session;
         public Observable<CombatSnapshot> CombatChanged => _combatChanged;
+        public Observable<Unit> Removed => _removed;
         public CombatSnapshot Combat => string.IsNullOrEmpty(_combatSnapshot.Value) ? null : JsonUtility.FromJson<CombatSnapshot>(_combatSnapshot.Value);
         public bool CanControl => IsServerInitialized || IsOwner;
+        public bool CanRemove => IsServerInitialized;
         private CircleCollider2D _selectionCollider;
         private Coroutine _spriteLoadCoroutine;
         private string _requestedAssetKey;
@@ -52,9 +56,28 @@ namespace OnlineIM
         }
 
         public string PlayerName => _playerName.Value;
+        public int NpcNumber => _npcNumber.Value;
         public string AssetFileName => _assetFileName.Value;
         public string AssetDirectoryName => _assetDirectoryName.Value;
         public Sprite Portrait => _spriteRenderer != null ? _spriteRenderer.sprite : null;
+
+        public bool TryCaptureCombat(out CombatSnapshot snapshot, out int baseArmor, out int coverArmor)
+        {
+            snapshot = Combat;
+            baseArmor = 0;
+            coverArmor = 0;
+            if (_combatants == null || !_combatants.TryGet(_combatId, out var state)) return false;
+            baseArmor = state.BaseArmor;
+            coverArmor = state.CoverArmor;
+            return snapshot != null;
+        }
+
+        public void RestoreCombat(CombatSnapshot snapshot, int baseArmor, int coverArmor)
+        {
+            if (_combatants == null || snapshot == null) return;
+            _combatants.Restore(_combatId, snapshot, baseArmor, coverArmor);
+            PublishCombatState();
+        }
 
         private void Awake()
         {
@@ -85,11 +108,31 @@ namespace OnlineIM
 
         public override void OnStopServer()
         {
-            if (_battleSession != null) _battleSession.RemoveBattleToken(ObjectId);
+            if (_battleSession != null) _battleSession.UnregisterToken(this);
             _battleSession = null;
             if (_combatants != null && _combatId != null)
                 _combatants.Remove(_combatId);
             _combatants = null;
+        }
+
+        public override void OnStopClient()
+        {
+            _removed.OnNext(Unit.Default);
+        }
+
+        public void RequestRemoval()
+        {
+            if (IsClientInitialized && CanRemove)
+                RemoveTokenServerRpc();
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void RemoveTokenServerRpc(NetworkConnection sender = null)
+        {
+            if (sender == null || !sender.IsValid || !sender.IsHost)
+                return;
+
+            ServerManager.Despawn(NetworkObject);
         }
 
         public void RequestWarpChange(int delta)
@@ -105,6 +148,21 @@ namespace OnlineIM
         {
             if (IsClientInitialized && amount > 0)
                 ChangeHealthServerRpc(isDamage, amount, ignoreArmor);
+        }
+
+        public void RequestCoverSettings(int amount, bool enabled)
+        {
+            if (IsClientInitialized && CanControl && amount >= 0)
+                SetCoverServerRpc(amount, enabled);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void SetCoverServerRpc(int amount, bool enabled, NetworkConnection sender = null)
+        {
+            if (sender == null || !sender.IsValid || (!sender.IsHost && Owner != sender) || amount < 0 ||
+                _combatants == null || !_combatants.TryGet(_combatId, out _)) return;
+            _combatants.SetCoverSettings(_combatId, amount, enabled);
+            PublishCombatState();
         }
 
         [ServerRpc(RequireOwnership = false)]
@@ -148,7 +206,7 @@ namespace OnlineIM
         private void PublishCombatState()
         {
             if (_combatants == null || !_combatants.TryGet(_combatId, out var state)) return;
-            var snapshot = new CombatSnapshot { wounds = state.CurrentWounds, maximumWounds = state.MaximumWounds, armor = state.EffectiveArmor, additionalSuccesses = state.AdditionalSuccesses, warp = state.WarpCharges, maximumWarp = state.MaximumWarpCharges };
+            var snapshot = new CombatSnapshot { wounds = state.CurrentWounds, maximumWounds = state.MaximumWounds, armor = state.EffectiveArmor, baseArmor = state.BaseArmor, coverSettingsVersion = 1, coverValue = state.CoverValue, coverEnabled = state.CoverEnabled, additionalSuccesses = state.AdditionalSuccesses, warp = state.WarpCharges, maximumWarp = state.MaximumWarpCharges };
             foreach (var pair in state.RangedWeaponAmmoByName)
                 snapshot.ammo.Add(new CombatAmmoSnapshot { name = pair.Key, current = pair.Value.CurrentMagazine, capacity = pair.Value.MagazineCapacity, reserve = pair.Value.ReserveAmmo });
             _combatSnapshot.Value = JsonUtility.ToJson(snapshot);
@@ -161,11 +219,12 @@ namespace OnlineIM
                 RequestSpriteLoad(_assetDirectoryName.Value, _assetFileName.Value);
         }
 
-        public void InitializeOnServer(string assetDirectoryName, string assetFileName, Vector3 position, string playerName)
+        public void InitializeOnServer(string assetDirectoryName, string assetFileName, Vector3 position, string playerName, int npcNumber = 0)
         {
             _assetDirectoryName.Value = assetDirectoryName;
             _assetFileName.Value = assetFileName;
             _playerName.Value = playerName;
+            _npcNumber.Value = npcNumber;
             _position.Value = position;
             transform.position = position;
             Debug.Log($"[PlayingToken.InitializeOnServer] Created token with '{assetDirectoryName}/{assetFileName}' for '{playerName}'.", this);

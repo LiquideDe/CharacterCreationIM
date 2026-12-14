@@ -9,11 +9,17 @@ namespace OnlineIM
 {
     public sealed class OnlineMasterView : MonoBehaviour
     {
-        [SerializeField] private Button _playAmbient;
-        [SerializeField] private Button _playBattle;
+        [SerializeField] private Button _chooseMusic;
         [SerializeField] private Button _addToken;
         [SerializeField] private Button _chooseMap;
         [SerializeField] private Button _chooseArt;
+        [SerializeField] private Toggle _toggleArt;
+        [SerializeField] private Button _saveButton;
+        [SerializeField] private Button _loadButton;
+        [SerializeField] private GameObject _saveNameWindow;
+        [SerializeField] private TMP_InputField _saveNameInput;
+        [SerializeField] private Button _confirmSaveButton;
+        [SerializeField] private Button _cancelSaveButton;
         [SerializeField] private GameObject _listObject;
         [SerializeField] private Transform _content;
         [SerializeField] private Button _itemInListPrefab;
@@ -22,27 +28,53 @@ namespace OnlineIM
         private readonly CompositeDisposable _subscriptions = new();
         private CompositeDisposable _listSubscriptions = new();
 
-        private readonly Subject<Unit> _ambientRequested = new();
-        private readonly Subject<Unit> _battleRequested = new();
+        private readonly Subject<string> _musicFolderRequested = new();
         private readonly Subject<OnlineTokenAsset> _tokenRequested = new();
         private readonly Subject<string> _mapRequested = new();
         private readonly Subject<string> _artRequested = new();
+        private readonly Subject<bool> _artVisibilityRequested = new();
+        private readonly Subject<string> _saveRequested = new();
+        private readonly Subject<string> _loadRequested = new();
+        private readonly OnlineSaveStorage _saveStorage = new();
 
-        public Observable<Unit> AmbientRequested => _ambientRequested;
-        public Observable<Unit> BattleRequested => _battleRequested;
+        public Observable<string> MusicFolderRequested => _musicFolderRequested;
         public Observable<OnlineTokenAsset> TokenRequested => _tokenRequested;
         public Observable<string> MapRequested => _mapRequested;
         public Observable<string> ArtRequested => _artRequested;
+        public Observable<bool> ArtVisibilityRequested => _artVisibilityRequested;
+        public Observable<string> SaveRequested => _saveRequested;
+        public Observable<string> LoadRequested => _loadRequested;
+        public bool IsArtVisible => _toggleArt != null && _toggleArt.isOn;
+        public void SetArtToggle(bool visible)
+        {
+            if (_toggleArt != null) _toggleArt.SetIsOnWithoutNotify(visible);
+        }
 
         public PlayingToken TokenPrefab => _tokenPrefab;
 
         private void Awake()
         {
-            SubscribeAmbientButton();
-            SubscribeBattleButton();
+            if (_chooseMusic != null)
+                _subscriptions.Add(_chooseMusic.OnClickAsObservable().Subscribe(_ => OpenMusicList()));
+            else
+                Debug.LogError("[OnlineMasterView] Choose music button is not assigned.", this);
             SubscribeAddTokenButton();
             SubscribeMapButton();
             SubscribeArtButton();
+            if (_saveButton != null && _loadButton != null && _saveNameWindow != null && _saveNameInput != null && _confirmSaveButton != null)
+            {
+                _subscriptions.Add(_saveButton.OnClickAsObservable().Subscribe(_ => { _saveNameInput.SetTextWithoutNotify(string.Empty); _saveNameWindow.SetActive(true); }));
+                _subscriptions.Add(_confirmSaveButton.OnClickAsObservable().Subscribe(_ => ConfirmSave()));
+                _subscriptions.Add(_loadButton.OnClickAsObservable().Subscribe(_ => OpenSaveList()));
+                if (_cancelSaveButton != null)
+                    _subscriptions.Add(_cancelSaveButton.OnClickAsObservable().Subscribe(_ => _saveNameWindow.SetActive(false)));
+                _saveNameWindow.SetActive(false);
+            }
+            else Debug.LogWarning("[OnlineMasterView] Save/load UI references are not assigned.", this);
+            if (_toggleArt != null)
+                _subscriptions.Add(_toggleArt.OnValueChangedAsObservable().Subscribe(value => _artVisibilityRequested.OnNext(value)));
+            else
+                Debug.LogWarning("[OnlineMasterView] Art visibility toggle is not assigned.", this);
 
             if (_itemInListPrefab != null)
             {
@@ -57,21 +89,54 @@ namespace OnlineIM
         {
             _subscriptions.Dispose();
             _listSubscriptions.Dispose();
-            _ambientRequested.Dispose();
-            _battleRequested.Dispose();
+            _musicFolderRequested.Dispose();
             _tokenRequested.Dispose();
             _mapRequested.Dispose();
             _artRequested.Dispose();
+            _artVisibilityRequested.Dispose();
+            _saveRequested.Dispose();
+            _loadRequested.Dispose();
         }
 
-        private void SubscribeAmbientButton()
+        private void ConfirmSave()
         {
-            SubscribeButton(_playAmbient, nameof(_playAmbient), _ambientRequested);
+            var name = _saveNameInput.text?.Trim();
+            if (string.IsNullOrWhiteSpace(name)) return;
+            _saveRequested.OnNext(name);
+            _saveNameWindow.SetActive(false);
         }
 
-        private void SubscribeBattleButton()
+        private void OpenSaveList()
         {
-            SubscribeButton(_playBattle, nameof(_playBattle), _battleRequested);
+            if (!PrepareList()) return;
+            try
+            {
+                foreach (var name in _saveStorage.GetNames())
+                {
+                    var item = CreateListItem(name, useFullName: true);
+                    _listSubscriptions.Add(item.OnClickAsObservable().Subscribe(_ => { _loadRequested.OnNext(name); CloseList(); }));
+                }
+                ShowList("Сохранения");
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogError($"[OnlineMasterView] Cannot read saves: {exception.Message}", this);
+            }
+        }
+
+        private void OpenMusicList()
+        {
+            if (!PrepareList()) return;
+            foreach (var folderName in OnlineAssetCatalog.GetMusicFolderNames())
+            {
+                var item = CreateListItem(folderName, useFullName: true);
+                _listSubscriptions.Add(item.OnClickAsObservable().Subscribe(_ =>
+                {
+                    _musicFolderRequested.OnNext(folderName);
+                    CloseList();
+                }));
+            }
+            ShowList(OnlineAssetCatalog.MusicDirectory);
         }
 
         private void SubscribeAddTokenButton()
@@ -182,13 +247,13 @@ namespace OnlineIM
             }));
         }
 
-        private Button CreateListItem(string fileName, string labelPrefix = "")
+        private Button CreateListItem(string fileName, string labelPrefix = "", bool useFullName = false)
         {
             var item = Instantiate(_itemInListPrefab, _content);
             item.gameObject.SetActive(true);
             var label = item.GetComponentInChildren<TMP_Text>();
             if (label != null)
-                label.text = labelPrefix + Path.GetFileNameWithoutExtension(fileName);
+                label.text = labelPrefix + (useFullName ? fileName : Path.GetFileNameWithoutExtension(fileName));
             else
                 Debug.LogWarning("[OnlineMasterView.CreateListItem] List-item prefab has no TMP text component.", item);
 
@@ -216,17 +281,6 @@ namespace OnlineIM
                 if (child != _itemInListPrefab.transform)
                     Destroy(child.gameObject);
             }
-        }
-
-        private void SubscribeButton(Button button, string buttonName, Subject<Unit> requested)
-        {
-            if (button == null)
-            {
-                Debug.LogError($"[OnlineMasterView.SubscribeButton] Button '{buttonName}' is not assigned.", this);
-                return;
-            }
-
-            _subscriptions.Add(button.OnClickAsObservable().Subscribe(_ => requested.OnNext(Unit.Default)));
         }
 
     }

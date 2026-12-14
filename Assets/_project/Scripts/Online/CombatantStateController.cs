@@ -39,6 +39,11 @@ namespace OnlineIM
             return _statesByTokenId.TryGetValue(tokenId, out state);
         }
 
+        public void Restore(string tokenId, CombatSnapshot snapshot, int baseArmor, int coverArmor)
+        {
+            GetRequiredState(tokenId).Restore(snapshot, baseArmor, coverArmor);
+        }
+
         public void Remove(string tokenId)
         {
             if (!_statesByTokenId.Remove(tokenId, out var state))
@@ -73,6 +78,11 @@ namespace OnlineIM
             var state = GetRequiredState(tokenId);
             state.SetBaseArmor(baseArmor);
             state.SetCoverArmor(coverArmor);
+        }
+
+        public void SetCoverSettings(string tokenId, int value, bool enabled)
+        {
+            GetRequiredState(tokenId).SetCoverSettings(value, enabled);
         }
 
         public void SetAdditionalSuccesses(string tokenId, int successes)

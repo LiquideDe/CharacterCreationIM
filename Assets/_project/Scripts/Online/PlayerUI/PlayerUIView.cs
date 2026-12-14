@@ -16,9 +16,11 @@ namespace OnlineIM
         [SerializeField] private Image _portraitCharacter;
         [SerializeField] private Button _takeDamage;
         [SerializeField] private Button _takeHeal;
+        [SerializeField] private Button _deleteToken;
         [Header("Характеристики")]
         [SerializeField] private TextMeshProUGUI[] _characteristicsTens;
-        [SerializeField] private TextMeshProUGUI[] _characteristicsUnits;
+        [SerializeField] private Button[] _characteristicButtons;
+        [SerializeField] private TMP_Dropdown _checkModifierDropdown;
         [Header("Раны")]
         [SerializeField] private TextMeshProUGUI _wounds;
         [SerializeField] private TextMeshProUGUI _crit_wounds;
@@ -59,15 +61,48 @@ namespace OnlineIM
             "Интеллект", "Восприятие", "Сила воли", "Общительность"
         };
         private System.IDisposable _combatSubscription;
+        private System.IDisposable _removedSubscription;
         private PlayingToken _selectedToken;
         private CompositeDisposable _listSubscriptions = new();
         private readonly List<GameObject> _generatedRows = new();
+        private readonly int?[] _characteristicValues = new int?[CharacteristicNames.Length];
 
         private void Awake()
         {
+            if (_checkModifierDropdown != null)
+            {
+                _checkModifierDropdown.ClearOptions();
+                _checkModifierDropdown.AddOptions(new List<string> { "Нет модификатора", "Преимущество", "Помеха" });
+                _checkModifierDropdown.SetValueWithoutNotify(0);
+                _checkModifierDropdown.RefreshShownValue();
+            }
+            SubscribeCharacteristicButtons();
             _takeDamage.OnClickAsObservable().Subscribe(_ => OpenHealthInput(true)).AddTo(this);
             _takeHeal.OnClickAsObservable().Subscribe(_ => OpenHealthInput(false)).AddTo(this);
+            if (_deleteToken != null)
+                _deleteToken.OnClickAsObservable().Subscribe(_ => _selectedToken?.RequestRemoval()).AddTo(this);
             _healthInputView.Submitted.Subscribe(SubmitHealthInput).AddTo(this);
+            if (_armorInput != null)
+                _armorInput.onValueChanged.AsObservable().Subscribe(_ => SubmitCoverSettings()).AddTo(this);
+            if (_armorToggle != null)
+                _armorToggle.OnValueChangedAsObservable().Subscribe(_ => SubmitCoverSettings()).AddTo(this);
+        }
+
+        private void SubscribeCharacteristicButtons()
+        {
+            if (_characteristicButtons == null) return;
+            for (var index = 0; index < _characteristicButtons.Length && index < CharacteristicNames.Length; index++)
+            {
+                var button = _characteristicButtons[index];
+                if (button == null) continue;
+                var characteristicIndex = index;
+                button.OnClickAsObservable().Subscribe(_ =>
+                {
+                    var value = _characteristicValues[characteristicIndex];
+                    if (value.HasValue && _inputD100View != null)
+                        _inputD100View.Show(value.Value, GetCheckModifier());
+                }).AddTo(this);
+            }
         }
 
         private void OpenHealthInput(bool isDamage)
@@ -82,16 +117,45 @@ namespace OnlineIM
                 _selectedToken.RequestHealthChange(input.IsDamage, input.Amount, input.IgnoreArmor);
         }
 
+        private void SubmitCoverSettings()
+        {
+            if (_selectedToken == null || !_selectedToken.CanControl || _armorInput == null || _armorToggle == null)
+                return;
+            if (string.IsNullOrWhiteSpace(_armorInput.text))
+            {
+                _selectedToken.RequestCoverSettings(0, _armorToggle.isOn);
+                return;
+            }
+            if (int.TryParse(_armorInput.text, out var value) && value >= 0)
+                _selectedToken.RequestCoverSettings(value, _armorToggle.isOn);
+        }
+
         public void BindToken(PlayingToken token, List<EquipmentData> equipment, List<PsyData> powers)
         {
             _combatSubscription?.Dispose();
+            _removedSubscription?.Dispose();
             _healthInputView.Close();
             _selectedToken = token;
+            if (_deleteToken != null) _deleteToken.interactable = token.CanRemove;
+            if (_armorInput != null) _armorInput.interactable = token.CanControl;
+            if (_armorToggle != null) _armorToggle.interactable = token.CanControl;
+            _removedSubscription = token.Removed.Subscribe(_ => CloseRemovedToken());
             _takeDamage.interactable = token.CanControl && token.Combat != null;
             _takeHeal.interactable = token.CanControl && token.Combat != null;
             _combatSubscription = token.CombatChanged.Subscribe(UpdateCombat);
             UpdateCombat(token.Combat);
             _weaponView.Bind(token, equipment, powers);
+        }
+
+        private void CloseRemovedToken()
+        {
+            _combatSubscription?.Dispose();
+            _combatSubscription = null;
+            _removedSubscription?.Dispose();
+            _removedSubscription = null;
+            _selectedToken = null;
+            if (_healthInputView != null) _healthInputView.Close();
+            gameObject.SetActive(false);
         }
 
         private void UpdateCombat(CombatSnapshot snapshot)
@@ -100,12 +164,18 @@ namespace OnlineIM
             _takeDamage.interactable = _selectedToken != null && _selectedToken.CanControl;
             _takeHeal.interactable = _selectedToken != null && _selectedToken.CanControl;
             _wounds.text = $"{snapshot.wounds}/{snapshot.maximumWounds}";
-            _characterArmor.text = snapshot.armor.ToString();
+            var baseArmor = snapshot.coverSettingsVersion > 0 ? snapshot.baseArmor : snapshot.armor;
+            _characterArmor.text = snapshot.coverEnabled ? $"{baseArmor} + {snapshot.coverValue}" : baseArmor.ToString();
+            if (_armorInput != null && !_armorInput.isFocused)
+                _armorInput.SetTextWithoutNotify(snapshot.coverValue.ToString());
+            if (_armorToggle != null)
+                _armorToggle.SetIsOnWithoutNotify(snapshot.coverEnabled);
         }
 
         private void OnDestroy()
         {
             _combatSubscription?.Dispose();
+            _removedSubscription?.Dispose();
             _listSubscriptions.Dispose();
         }
 
@@ -120,9 +190,11 @@ namespace OnlineIM
             ShowSkillsAndTalents(character.Characteristics, character.Skills, character.Specializations, character.Talents);
         }
 
-        public void ShowNpc(NpcDto npc, Sprite portrait)
+        public void ShowNpc(NpcDto npc, Sprite portrait, int number)
         {
-            ShowCommon(npc.Name, npc.Speed, npc.Characteristics, portrait);
+            var name = number > 0 ? $"{npc.Name} {number}" : npc.Name;
+            if (!string.IsNullOrWhiteSpace(npc.Rank)) name += $" ({npc.Rank})";
+            ShowCommon(name, npc.Speed, npc.Characteristics, portrait);
             _npcRes.SetActive(true);
             _playerFate.SetActive(false);
             _fateObject.SetActive(false);
@@ -186,7 +258,20 @@ namespace OnlineIM
             row.SetSkill(name, value);
             row.gameObject.SetActive(true);
             _generatedRows.Add(row.gameObject);
-            _listSubscriptions.Add(row.Clicked.Subscribe(_ => _inputD100View.Show()));
+            _listSubscriptions.Add(row.Clicked.Subscribe(_ =>
+            {
+                if (value.HasValue)
+                    _inputD100View.Show(value.Value, GetCheckModifier());
+                else
+                    Debug.LogWarning($"[PlayerUIView] Cannot roll '{name}': skill value is unavailable.", this);
+            }));
+        }
+
+        private CheckModifier GetCheckModifier()
+        {
+            return _checkModifierDropdown != null && _checkModifierDropdown.value >= 0 && _checkModifierDropdown.value <= 2
+                ? (CheckModifier)_checkModifierDropdown.value
+                : CheckModifier.None;
         }
 
         private void ShowCommon(string name, string speed, List<Characteristic> characteristics, Sprite portrait)
@@ -196,11 +281,16 @@ namespace OnlineIM
             _portraitCharacter.sprite = portrait;
             for (var i = 0; i < CharacteristicNames.Length; i++)
             {
-                var value = GetCharacteristic(characteristics, CharacteristicNames[i]);
+                var characteristic = characteristics?.Find(item => item != null && item.Name == CharacteristicNames[i]);
+                _characteristicValues[i] = characteristic?.Level;
+                var value = characteristic?.Level ?? 0;
+                if (_characteristicButtons != null && i < _characteristicButtons.Length && _characteristicButtons[i] != null)
+                    _characteristicButtons[i].interactable = characteristic != null;
                 if (i < _characteristicsTens.Length && _characteristicsTens[i] != null)
-                    _characteristicsTens[i].text = (value / 10).ToString();
-                if (i < _characteristicsUnits.Length && _characteristicsUnits[i] != null)
-                    _characteristicsUnits[i].text = (value % 10).ToString();
+                {
+                    _characteristicsTens[i].richText = true;
+                    _characteristicsTens[i].text = $"<color=#F2D95E><size=120%>{value / 10}</size></color><color=#C59E62>{value % 10}</color>";
+                }
             }
             var wounds = GetCharacteristic(characteristics, "Сила") / 10
                 + GetCharacteristic(characteristics, "Сила воли") / 10

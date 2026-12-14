@@ -11,6 +11,7 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
 {
     public sealed class NetworkSandboxView : MonoBehaviour
     {
+        private const string ConnectionPreferencesKey = "OnlineIM.ConnectionPreferences.v1";
         [Header("Actions")]
         [SerializeField] private Button createRoomButton;
         [SerializeField] private Button connectButton;
@@ -59,6 +60,8 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
                 tokenListItemPrefab.gameObject.SetActive(false);
 
             CloseTokenList();
+            RestoreConnectionPreferences();
+            SubscribePreferenceChanges();
             UpdateSelectedTokensText();
         }
 
@@ -206,6 +209,71 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
 
             UpdateTokenListItemLabel(label, fileName);
             UpdateSelectedTokensText();
+            SaveConnectionPreferences();
+        }
+
+        private void SubscribePreferenceChanges()
+        {
+            if (masterAddressInput != null) _subscriptions.Add(masterAddressInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
+            if (portInput != null) _subscriptions.Add(portInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
+            if (inviteCodeInput != null) _subscriptions.Add(inviteCodeInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
+            if (playerNameInput != null) _subscriptions.Add(playerNameInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
+        }
+
+        private void SaveConnectionPreferences()
+        {
+            var data = new SavedConnectionPreferences
+            {
+                host = masterAddressInput != null ? masterAddressInput.text : string.Empty,
+                port = portInput != null ? portInput.text : string.Empty,
+                inviteCode = inviteCodeInput != null ? inviteCodeInput.text : string.Empty,
+                playerName = playerNameInput != null ? playerNameInput.text : string.Empty,
+                tokenFileNames = _selectedTokenFileNames.ToArray()
+            };
+            try
+            {
+                PlayerPrefs.SetString(ConnectionPreferencesKey, JsonUtility.ToJson(data));
+                PlayerPrefs.Save();
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogWarning($"[NetworkSandboxView] Could not save connection preferences: {exception.Message}", this);
+            }
+        }
+
+        private void RestoreConnectionPreferences()
+        {
+            if (!PlayerPrefs.HasKey(ConnectionPreferencesKey)) return;
+            try
+            {
+                var data = JsonUtility.FromJson<SavedConnectionPreferences>(PlayerPrefs.GetString(ConnectionPreferencesKey));
+                if (data == null) return;
+                if (masterAddressInput != null) masterAddressInput.SetTextWithoutNotify(data.host ?? string.Empty);
+                if (portInput != null) portInput.SetTextWithoutNotify(data.port ?? string.Empty);
+                if (inviteCodeInput != null) inviteCodeInput.SetTextWithoutNotify(data.inviteCode ?? string.Empty);
+                if (playerNameInput != null) playerNameInput.SetTextWithoutNotify(data.playerName ?? string.Empty);
+                var available = new HashSet<string>(NetworkSandboxTokenCatalog.GetPlayerTokenFileNames(), System.StringComparer.Ordinal);
+                if (data.tokenFileNames != null)
+                    foreach (var fileName in data.tokenFileNames)
+                        if (!string.IsNullOrEmpty(fileName) && available.Contains(fileName) && !_selectedTokenFileNames.Contains(fileName))
+                            _selectedTokenFileNames.Add(fileName);
+                        else if (!string.IsNullOrEmpty(fileName) && !available.Contains(fileName))
+                            Debug.LogWarning($"[NetworkSandboxView] Saved token '{fileName}' is missing; select it again when available.", this);
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogWarning($"[NetworkSandboxView] Could not restore connection preferences: {exception.Message}", this);
+            }
+        }
+
+        [System.Serializable]
+        private sealed class SavedConnectionPreferences
+        {
+            public string host;
+            public string port;
+            public string inviteCode;
+            public string playerName;
+            public string[] tokenFileNames;
         }
 
         private void UpdateTokenListItemLabel(TMP_Text label, string fileName)

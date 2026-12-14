@@ -6,6 +6,7 @@ namespace OnlineIM
     public sealed class NpcDto
     {
         public string Name;
+        public string Rank;
         public string Speed;
         public int CriticalWounds;
         public int Resolve;

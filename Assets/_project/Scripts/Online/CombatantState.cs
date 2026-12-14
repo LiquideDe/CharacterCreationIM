@@ -25,10 +25,12 @@ namespace OnlineIM
         public int MaximumWounds => _maximumWounds.Value;
         public int BaseArmor => _baseArmor.Value;
         public int CoverArmor => _coverArmor.Value;
+        public int CoverValue { get; private set; }
+        public bool CoverEnabled { get; private set; }
         public int EffectiveArmor => _effectiveArmor.Value;
         public int AdditionalSuccesses => _additionalSuccesses.Value;
         public int WarpCharges => _warpCharges.Value;
-        public int MaximumWarpCharges { get; }
+        public int MaximumWarpCharges { get; private set; }
         public Observable<int> WarpChargesChanged => _warpCharges;
         public IReadOnlyDictionary<string, RangedWeaponAmmoState> RangedWeaponAmmoByName => _rangedWeaponAmmoByName;
 
@@ -59,6 +61,24 @@ namespace OnlineIM
             _warpCharges.Value = (int)Math.Clamp((long)_warpCharges.Value + amount, 0L, (long)MaximumWarpCharges);
         }
 
+        internal void Restore(CombatSnapshot snapshot, int baseArmor, int coverArmor)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            SetMaximumWounds(snapshot.maximumWounds, false);
+            _currentWounds.Value = Math.Clamp(snapshot.wounds, 0, _maximumWounds.Value);
+            SetBaseArmor(baseArmor);
+            SetCoverSettings(snapshot.coverSettingsVersion > 0 ? snapshot.coverValue : coverArmor,
+                snapshot.coverSettingsVersion > 0 ? snapshot.coverEnabled : coverArmor > 0);
+            SetAdditionalSuccesses(snapshot.additionalSuccesses);
+            MaximumWarpCharges = Math.Max(0, snapshot.maximumWarp);
+            _warpCharges.Value = Math.Clamp(snapshot.warp, 0, MaximumWarpCharges);
+            _rangedWeaponAmmoByName.Clear();
+            if (snapshot.ammo != null)
+                foreach (var item in snapshot.ammo)
+                    if (item != null && !string.IsNullOrWhiteSpace(item.name))
+                        SetRangedWeaponAmmo(item.name, item.capacity, item.current, item.reserve);
+        }
+
         internal void SetDisplayName(string displayName)
         {
             DisplayName = displayName ?? string.Empty;
@@ -85,7 +105,14 @@ namespace OnlineIM
 
         internal void SetCoverArmor(int armor)
         {
-            _coverArmor.Value = Math.Max(0, armor);
+            SetCoverSettings(armor, armor > 0);
+        }
+
+        internal void SetCoverSettings(int amount, bool enabled)
+        {
+            CoverValue = Math.Max(0, amount);
+            CoverEnabled = enabled;
+            _coverArmor.Value = enabled ? CoverValue : 0;
             UpdateEffectiveArmor();
         }
 
@@ -120,7 +147,7 @@ namespace OnlineIM
 
         private void UpdateEffectiveArmor()
         {
-            _effectiveArmor.Value = _baseArmor.Value + _coverArmor.Value;
+            _effectiveArmor.Value = (int)Math.Min(int.MaxValue, (long)_baseArmor.Value + _coverArmor.Value);
         }
 
         public void Dispose()

@@ -6,6 +6,13 @@ using UnityEngine.UI;
 
 namespace OnlineIM 
 {
+    public enum CheckModifier
+    {
+        None,
+        Advantage,
+        Disadvantage
+    }
+
     public class PlayerUIInputD100View : MonoBehaviour
     {
         [SerializeField] private Button _buttonClose;
@@ -16,6 +23,8 @@ namespace OnlineIM
 
         private readonly Subject<int> _resultAccepted = new();
         private int? _result;
+        private int _target;
+        private CheckModifier _modifier;
         public Observable<int> ResultAccepted => _resultAccepted;
 
         private void Awake()
@@ -26,8 +35,10 @@ namespace OnlineIM
             _inputField.onSubmit.AsObservable().Subscribe(_ => EnterValue()).AddTo(this);
         }
 
-        public void Show()
+        public void Show(int target, CheckModifier modifier = CheckModifier.None)
         {
+            _target = target;
+            _modifier = modifier;
             _result = null;
             _inputField.SetTextWithoutNotify(string.Empty);
             _inputField.gameObject.SetActive(true);
@@ -57,8 +68,18 @@ namespace OnlineIM
 
         private void SetResult(int value)
         {
-            _result = value;
-            _text.text = value.ToString();
+            var reversed = value == 100 ? 100 : (value % 10) * 10 + value / 10;
+            var finalValue = _modifier == CheckModifier.Advantage ? System.Math.Min(value, reversed) :
+                _modifier == CheckModifier.Disadvantage ? System.Math.Max(value, reversed) : value;
+            _result = finalValue;
+            var passed = finalValue <= _target;
+            var degrees = System.Math.Abs((long)_target / 10 - finalValue / 10);
+            var outcome = passed ? "Успех" : "Провал";
+            var label = passed ? "успехов" : "провалов";
+            var color = passed ? "#36C86A" : "#E34B4B";
+            _text.richText = true;
+            var rollText = finalValue == value ? $"Выпало {value}." : $"Выпало {value} → {finalValue}.";
+            _text.text = $"{rollText} <color={color}>{outcome}!</color> {degrees} {label}!";
             _inputField.gameObject.SetActive(false);
             _buttonRandom.gameObject.SetActive(false);
             _text.gameObject.SetActive(true);
