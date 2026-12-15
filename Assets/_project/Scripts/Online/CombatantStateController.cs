@@ -19,7 +19,7 @@ namespace OnlineIM
             if (character == null)
                 throw new ArgumentNullException(nameof(character));
 
-            var state = CreateOrReplace(tokenId, character.Name, CalculateMaximumWounds(character.Characteristics), CalculateMaximumWarpCharges(character.Characteristics, character.Talents));
+            var state = CreateOrReplace(tokenId, character.Name, CalculateMaximumWounds(character.Characteristics), CalculateMaximumWarpCharges(character.Characteristics, character.Talents), GetCharacteristicBonus(character.Characteristics, "Выносливость"));
             state.SetBaseArmor(CalculateBodyArmor(character.Equipments, character.Augmetics));
             return state;
         }
@@ -29,7 +29,7 @@ namespace OnlineIM
             if (npc == null)
                 throw new ArgumentNullException(nameof(npc));
 
-            var state = CreateOrReplace(tokenId, npc.Name, CalculateMaximumWounds(npc.Characteristics), CalculateMaximumWarpCharges(npc.Characteristics, npc.Talents));
+            var state = CreateOrReplace(tokenId, npc.Name, CalculateMaximumWounds(npc.Characteristics), CalculateMaximumWarpCharges(npc.Characteristics, npc.Talents), npc.CriticalWounds);
             state.SetBaseArmor(CalculateBodyArmor(npc.Equipments, npc.Augmetics));
             return state;
         }
@@ -38,6 +38,10 @@ namespace OnlineIM
         {
             return _statesByTokenId.TryGetValue(tokenId, out state);
         }
+
+        public void AddCondition(string tokenId, ConditionDefinition definition, int durationTurns = 0) => GetRequiredState(tokenId).AddCondition(definition, durationTurns);
+        public void RemoveCondition(string tokenId, string conditionId) => GetRequiredState(tokenId).RemoveCondition(conditionId);
+        public bool AdvanceConditionTurns(string tokenId) => GetRequiredState(tokenId).AdvanceConditionTurns();
 
         public void Restore(string tokenId, CombatSnapshot snapshot, int baseArmor, int coverArmor)
         {
@@ -62,7 +66,7 @@ namespace OnlineIM
             if (damage < 0)
                 throw new ArgumentOutOfRangeException(nameof(damage));
 
-            GetRequiredState(tokenId).ChangeWounds(-damage);
+            GetRequiredState(tokenId).ApplyDamage(damage);
         }
 
         public void Heal(string tokenId, int wounds)
@@ -70,7 +74,8 @@ namespace OnlineIM
             if (wounds < 0)
                 throw new ArgumentOutOfRangeException(nameof(wounds));
 
-            GetRequiredState(tokenId).ChangeWounds(wounds);
+            var state = GetRequiredState(tokenId);
+            if (!state.IsDead) state.ChangeWounds(wounds);
         }
 
         public void SetArmor(string tokenId, int baseArmor, int coverArmor)
@@ -134,11 +139,11 @@ namespace OnlineIM
             _statesByTokenId.Clear();
         }
 
-        private CombatantState CreateOrReplace(string tokenId, string displayName, int maximumWounds, int maximumWarpCharges)
+        private CombatantState CreateOrReplace(string tokenId, string displayName, int maximumWounds, int maximumWarpCharges, int maximumCriticalWounds)
         {
             Remove(tokenId);
 
-            var state = new CombatantState(tokenId, displayName, maximumWounds, maximumWarpCharges);
+            var state = new CombatantState(tokenId, displayName, maximumWounds, maximumWarpCharges, maximumCriticalWounds);
             _statesByTokenId.Add(tokenId, state);
             return state;
         }

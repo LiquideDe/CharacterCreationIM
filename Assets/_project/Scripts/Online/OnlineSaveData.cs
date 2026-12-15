@@ -26,6 +26,7 @@ namespace OnlineIM
         public string fileName;
         public string playerName;
         public int npcNumber;
+        public bool isDead;
         public Vector3 position;
         public int initiative;
         public int order;

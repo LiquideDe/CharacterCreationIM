@@ -211,6 +211,7 @@ namespace OnlineIM
                         fileName = token.AssetFileName,
                         playerName = token.PlayerName,
                         npcNumber = token.NpcNumber,
+                        isDead = token.IsDead,
                         position = token.transform.position,
                         initiative = entry.initiative,
                         order = entry.order,
@@ -449,16 +450,21 @@ namespace OnlineIM
             var npcNumber = asset.DirectoryName == OnlineAssetCatalog.TokensNpcDirectory
                 ? (saved != null && saved.npcNumber > 0 ? saved.npcNumber : GetNextNpcNumber(asset.FileName))
                 : 0;
-            token.InitializeOnServer(asset.DirectoryName, asset.FileName, saved != null ? saved.position : Vector3.zero, playerName, npcNumber);
+            token.InitializeOnServer(asset.DirectoryName, asset.FileName, saved != null ? saved.position : Vector3.zero, playerName, npcNumber, saved != null && saved.isDead);
             var tokenId = System.Guid.NewGuid().ToString("N");
             CombatantState state = null;
             var initiative = 0;
             var displayName = Path.GetFileNameWithoutExtension(asset.FileName);
             System.Collections.Generic.List<CharacterCreation.EquipmentData> equipment = null;
+            System.Collections.Generic.List<CharacterCreation.Characteristic> characteristics = null;
+            System.Collections.Generic.List<CharacterCreation.SkillData> skills = null;
+            System.Collections.Generic.List<CharacterCreation.SpecializationData> specializations = null;
+            System.Collections.Generic.List<CharacterCreation.PsyData> powers = null;
             if (asset.DirectoryName == OnlineAssetCatalog.TokensNpcDirectory && _npcCatalog.TryGetByTokenFileName(asset.FileName, out var npc))
             {
                 state = _combatants.CreateForNpc(tokenId, npc);
                 equipment = npc.Equipments;
+                characteristics = npc.Characteristics; skills = npc.Skills; specializations = npc.Specializations; powers = npc.PsyPowers;
                 displayName = $"{npc.Name} {npcNumber}";
                 initiative = npc.Initiative ?? CalculateInitiative(npc.Characteristics);
             }
@@ -466,11 +472,13 @@ namespace OnlineIM
             {
                 state = _combatants.CreateForCharacter(tokenId, character);
                 equipment = character.Equipments;
+                characteristics = character.Characteristics; skills = character.Skills; specializations = character.Specializations; powers = character.PsyPowers;
                 displayName = character.Name;
                 initiative = CalculateInitiative(character.Characteristics);
             }
             if (state != null)
             {
+                token.BindAttackData(characteristics, skills, specializations, equipment, powers);
                 if (equipment != null)
                     foreach (var item in equipment)
                         if (item is CharacterCreation.RangedWeaponData ranged && !string.IsNullOrWhiteSpace(ranged.name) && !state.RangedWeaponAmmoByName.ContainsKey(ranged.name))
@@ -497,6 +505,7 @@ namespace OnlineIM
                 _serverBattle.entries.Add(battleEntry);
                 SortBattle();
                 if (_serverBattle.activeTokenId < 0) _serverBattle.activeTokenId = _serverBattle.entries[0].tokenId;
+                if (_serverBattle.entries.Count == 1) ApplyCurrentTurnConditions();
                 PublishBattle();
             }
             Debug.Log($"[OnlineSessionState.CreateServerToken] Created '{asset.FileName}' for '{playerName}'.", this);
@@ -539,6 +548,7 @@ namespace OnlineIM
                 _serverBattle.entries.AddRange(_battleTokens.Values);
                 SortBattle();
                 if (_serverBattle.entries.Count > 0) _serverBattle.activeTokenId = _serverBattle.entries[0].tokenId;
+                if (_serverBattle.entries.Count > 0) ApplyCurrentTurnConditions();
             }
             PublishBattle();
         }
@@ -546,9 +556,21 @@ namespace OnlineIM
         private void NextTurn()
         {
             if (!_serverBattle.active || _serverBattle.entries.Count == 0) return;
+            ApplyEndOfCurrentTurnConditions();
             var index = _serverBattle.entries.FindIndex(entry => entry.tokenId == _serverBattle.activeTokenId);
             _serverBattle.activeTokenId = _serverBattle.entries[(index + 1) % _serverBattle.entries.Count].tokenId;
+            ApplyCurrentTurnConditions();
             PublishBattle();
+        }
+
+        private void ApplyEndOfCurrentTurnConditions()
+        {
+            foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
+                if (token.IsServerInitialized && token.ObjectId == _serverBattle.activeTokenId)
+                {
+                    token.ApplyEndOfTurnConditions();
+                    return;
+                }
         }
 
         private void ChangeInitiative(InitiativeChange change)
@@ -567,8 +589,21 @@ namespace OnlineIM
             var wasActive = _serverBattle.activeTokenId == tokenId;
             _serverBattle.entries.RemoveAt(index);
             if (wasActive)
+            {
                 _serverBattle.activeTokenId = _serverBattle.entries.Count == 0 ? -1 : _serverBattle.entries[index % _serverBattle.entries.Count].tokenId;
+                if (_serverBattle.active && _serverBattle.entries.Count > 0) ApplyCurrentTurnConditions();
+            }
             PublishBattle();
+        }
+
+        private void ApplyCurrentTurnConditions()
+        {
+            foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
+                if (token.IsServerInitialized && token.ObjectId == _serverBattle.activeTokenId)
+                {
+                    token.ApplyStartOfTurnConditions();
+                    return;
+                }
         }
 
         public void UnregisterToken(PlayingToken token)

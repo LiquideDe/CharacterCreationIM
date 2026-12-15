@@ -70,6 +70,7 @@ namespace CharacterCreation
                         description = ammunitionData.description,
                         weight = ammunitionData.weight,
                         maxWeight = ammunitionData.maxWeight,
+                        checkSuccessBonuses = ammunitionData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(ammunitionData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         effect = ammunitionData.effect
                     };
@@ -81,6 +82,7 @@ namespace CharacterCreation
                         description = weaponUpgradeData.description,
                         weight = weaponUpgradeData.weight,
                         maxWeight = weaponUpgradeData.maxWeight,
+                        checkSuccessBonuses = weaponUpgradeData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(weaponUpgradeData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         typeWeapon = new List<string>(weaponUpgradeData.typeWeapon)
                     };
@@ -92,6 +94,7 @@ namespace CharacterCreation
                         description = armorData.description,
                         weight = armorData.weight,
                         maxWeight = armorData.maxWeight,
+                        checkSuccessBonuses = armorData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(armorData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         type = armorData.type,
                         protectionZones = new List<string>(armorData.protectionZones),
@@ -105,6 +108,7 @@ namespace CharacterCreation
                         description = rangedWeaponData.description,
                         weight = rangedWeaponData.weight,
                         maxWeight = rangedWeaponData.maxWeight,
+                        checkSuccessBonuses = rangedWeaponData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(rangedWeaponData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         type = rangedWeaponData.type,
                         specialization = rangedWeaponData.specialization,
@@ -120,6 +124,7 @@ namespace CharacterCreation
                         description = meleeWeaponData.description,
                         weight = meleeWeaponData.weight,
                         maxWeight = meleeWeaponData.maxWeight,
+                        checkSuccessBonuses = meleeWeaponData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(meleeWeaponData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         type = meleeWeaponData.type,
                         specialization = meleeWeaponData.specialization,
@@ -133,6 +138,7 @@ namespace CharacterCreation
                         description = forceFieldData.description,
                         weight = forceFieldData.weight,
                         maxWeight = forceFieldData.maxWeight,
+                        checkSuccessBonuses = forceFieldData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(forceFieldData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         defense = forceFieldData.defense,
                         reload = forceFieldData.reload
@@ -146,6 +152,7 @@ namespace CharacterCreation
                         description = equipmentData.description,
                         weight = equipmentData.weight,
                         maxWeight = equipmentData.maxWeight,
+                        checkSuccessBonuses = equipmentData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(equipmentData.checkSuccessBonuses) : null,
                         properties = new List<string>(list)
                     };
 

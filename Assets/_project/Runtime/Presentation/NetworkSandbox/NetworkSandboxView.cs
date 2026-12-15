@@ -20,7 +20,6 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
         [Header("Connection input")]
         [SerializeField] private TMP_InputField masterAddressInput;
         [SerializeField] private TMP_InputField portInput;
-        [SerializeField] private TMP_InputField inviteCodeInput;
 
         [Header("Player profile")]
         [SerializeField] private TMP_InputField playerNameInput;
@@ -107,7 +106,6 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
             var input = new NetworkSandboxConnectionInput(
                 ReadInput(masterAddressInput, nameof(masterAddressInput)),
                 ReadInput(portInput, nameof(portInput)),
-                ReadInput(inviteCodeInput, nameof(inviteCodeInput)),
                 ReadInput(playerNameInput, nameof(playerNameInput)),
                 _selectedTokenFileNames.ToArray());
 
@@ -216,7 +214,6 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
         {
             if (masterAddressInput != null) _subscriptions.Add(masterAddressInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
             if (portInput != null) _subscriptions.Add(portInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
-            if (inviteCodeInput != null) _subscriptions.Add(inviteCodeInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
             if (playerNameInput != null) _subscriptions.Add(playerNameInput.onValueChanged.AsObservable().Subscribe(_ => SaveConnectionPreferences()));
         }
 
@@ -226,7 +223,6 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
             {
                 host = masterAddressInput != null ? masterAddressInput.text : string.Empty,
                 port = portInput != null ? portInput.text : string.Empty,
-                inviteCode = inviteCodeInput != null ? inviteCodeInput.text : string.Empty,
                 playerName = playerNameInput != null ? playerNameInput.text : string.Empty,
                 tokenFileNames = _selectedTokenFileNames.ToArray()
             };
@@ -250,7 +246,6 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
                 if (data == null) return;
                 if (masterAddressInput != null) masterAddressInput.SetTextWithoutNotify(data.host ?? string.Empty);
                 if (portInput != null) portInput.SetTextWithoutNotify(data.port ?? string.Empty);
-                if (inviteCodeInput != null) inviteCodeInput.SetTextWithoutNotify(data.inviteCode ?? string.Empty);
                 if (playerNameInput != null) playerNameInput.SetTextWithoutNotify(data.playerName ?? string.Empty);
                 var available = new HashSet<string>(NetworkSandboxTokenCatalog.GetPlayerTokenFileNames(), System.StringComparer.Ordinal);
                 if (data.tokenFileNames != null)
@@ -271,7 +266,6 @@ namespace CharacterCreation.Vtt.Presentation.NetworkSandbox
         {
             public string host;
             public string port;
-            public string inviteCode;
             public string playerName;
             public string[] tokenFileNames;
         }

@@ -40,6 +40,12 @@ namespace OnlineIM
         private readonly List<PsyData> _powers = new();
         private PlayingToken _token;
         private IDisposable _subscription;
+        private IDisposable _attackSubscription;
+        private IDisposable _rollSubscription;
+        private PlayerUIInputD100View _rollView;
+        private PlayerUIView _ownerView;
+        private string _pendingAttackId;
+        private string _pendingPsychicRoll;
         private int _index;
         private readonly Dictionary<string, string> _catalogDamage = new(StringComparer.Ordinal);
         private bool _catalogLoaded;
@@ -47,17 +53,24 @@ namespace OnlineIM
         private void Awake()
         {
             _nextWeapon.OnClickAsObservable().Subscribe(_ => Next()).AddTo(this);
+            _attackButton.OnClickAsObservable().Subscribe(_ => RequestAttack()).AddTo(this);
             _minusWarpWounds.OnClickAsObservable().Subscribe(_ => _token?.RequestWarpChange(-1)).AddTo(this);
             _addWarpWounds.OnClickAsObservable().Subscribe(_ => _token?.RequestWarpChange(1)).AddTo(this);
             _reload.OnClickAsObservable().Subscribe(_ => { if (CurrentWeapon is RangedWeaponData weapon) _token?.RequestReload(weapon.name); }).AddTo(this);
             _addAmmo.OnClickAsObservable().Subscribe(_ => { if (CurrentWeapon is RangedWeaponData weapon) _token?.RequestAddMagazine(weapon.name); }).AddTo(this);
         }
 
-        public void Bind(PlayingToken token, List<EquipmentData> equipment, List<PsyData> powers)
+        public void Bind(PlayingToken token, List<EquipmentData> equipment, List<PsyData> powers, PlayerUIInputD100View rollView, PlayerUIView ownerView)
         {
             LoadCatalogDamage();
             _subscription?.Dispose();
+            _attackSubscription?.Dispose();
+            _rollSubscription?.Dispose();
             _token = token;
+            _rollView = rollView;
+            _ownerView = ownerView;
+            _pendingAttackId = null;
+            _pendingPsychicRoll = null;
             _weapons.Clear();
             _powers.Clear();
             if (equipment != null)
@@ -68,7 +81,45 @@ namespace OnlineIM
                     if (power != null) _powers.Add(power);
             _index = 0;
             _subscription = token.CombatChanged.Subscribe(_ => Refresh());
+            _attackSubscription = token.AttackConfirmed.Subscribe(HandleAttackConfirmation);
+            if (_rollView != null) _rollSubscription = _rollView.ResultRolled.Subscribe(HandleRollResult);
             Refresh();
+        }
+
+        private void RequestAttack()
+        {
+            if (_token == null || !_token.CanControl || _rollView == null || _pendingAttackId != null) return;
+            var weapon = CurrentWeapon;
+            var powerIndex = _index - _weapons.Count;
+            var isPsychic = weapon == null && powerIndex >= 0 && powerIndex < _powers.Count;
+            if (weapon == null && !isPsychic) return;
+            var fireMode = weapon is RangedWeaponData ? (_autoFire.isOn ? 2 : _semiAutoFire.isOn ? 1 : 0) : 0;
+            _pendingAttackId = Guid.NewGuid().ToString("N");
+            _attackButton.interactable = false;
+            _token.RequestAttack(_pendingAttackId, isPsychic ? _powers[powerIndex].name : weapon.name, isPsychic, fireMode);
+        }
+
+        private void HandleAttackConfirmation(AttackConfirmation confirmation)
+        {
+            if (confirmation.ActionId != _pendingAttackId) return;
+            _pendingAttackId = null;
+            Refresh();
+            if (!confirmation.Accepted)
+            {
+                Debug.LogWarning($"[PlayerUIWeaponView] {confirmation.Error}", this);
+                if (_ownerView != null) _ownerView.ShowInfo(confirmation.Error);
+                return;
+            }
+            _pendingPsychicRoll = confirmation.IsPsychic ? confirmation.ActionId : null;
+            _rollView.Show(confirmation.Target, confirmation.TargetModifier, confirmation.BonusSuccesses, confirmation.ActionId);
+        }
+
+        private void HandleRollResult(CheckRollResult result)
+        {
+            if (_token == null || string.IsNullOrEmpty(_pendingPsychicRoll) || result.ContextId != _pendingPsychicRoll) return;
+            var actionId = _pendingPsychicRoll;
+            _pendingPsychicRoll = null;
+            _token.CompletePsychicCheck(actionId, result.Roll, result.TargetModifier, result.BonusSuccesses);
         }
 
         private MeleeWeaponData CurrentWeapon => _index < _weapons.Count ? _weapons[_index] : null;
@@ -86,6 +137,7 @@ namespace OnlineIM
             var snapshot = _token.Combat;
             var weapon = CurrentWeapon;
             var isPsy = weapon == null && _index - _weapons.Count < _powers.Count;
+            _attackButton.interactable = _token.CanControl && snapshot != null && _pendingAttackId == null && (weapon != null || isPsy);
             UpdateFireModes(weapon as RangedWeaponData);
             _psyGameObject.SetActive(isPsy);
             _ammosGameObject.SetActive(weapon is RangedWeaponData);
@@ -162,7 +214,12 @@ namespace OnlineIM
             }
         }
 
-        private void OnDestroy() => _subscription?.Dispose();
+        private void OnDestroy()
+        {
+            _subscription?.Dispose();
+            _attackSubscription?.Dispose();
+            _rollSubscription?.Dispose();
+        }
 
     }
 }

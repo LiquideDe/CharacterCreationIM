@@ -8,6 +8,9 @@ namespace OnlineIM
     {
         public int wounds;
         public int maximumWounds;
+        public int criticalWoundsVersion;
+        public int criticalWounds;
+        public int maximumCriticalWounds;
         public int armor;
         public int baseArmor;
         public int coverSettingsVersion;
@@ -17,6 +20,7 @@ namespace OnlineIM
         public int warp;
         public int maximumWarp;
         public List<CombatAmmoSnapshot> ammo = new();
+        public List<ConditionEntry> conditions = new();
     }
 
     [Serializable]

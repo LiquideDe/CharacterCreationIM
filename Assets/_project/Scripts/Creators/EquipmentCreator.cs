@@ -106,6 +106,16 @@ namespace CharacterCreation
         public int weight;
         public int maxWeight;
         public List<string> properties;
+        public List<EquipmentCheckBonus> checkSuccessBonuses;
+    }
+
+    [System.Serializable]
+    public class EquipmentCheckBonus
+    {
+        public string skill;
+        public string specialization;
+        public int successes;
+        public string stackingGroup;
     }
 
     [System.Serializable]

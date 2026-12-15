@@ -20,7 +20,6 @@ namespace OnlineIM
         [Header("Характеристики")]
         [SerializeField] private TextMeshProUGUI[] _characteristicsTens;
         [SerializeField] private Button[] _characteristicButtons;
-        [SerializeField] private TMP_Dropdown _checkModifierDropdown;
         [Header("Раны")]
         [SerializeField] private TextMeshProUGUI _wounds;
         [SerializeField] private TextMeshProUGUI _crit_wounds;
@@ -47,8 +46,12 @@ namespace OnlineIM
         [SerializeField] private PlayerUIWeaponView _weaponView;
         [Header("Состояния")]
         [SerializeField] private Transform _conditionsContent;
-        [SerializeField] private Button _conditionPrefab;
+        [SerializeField] private ConditionItemView _conditionPrefab;
         [SerializeField] private Button _addConditionButton;
+        [SerializeField] private ConditionIconCatalog _conditionIcons;
+        [SerializeField] private GameObject _conditionSelectionPanel;
+        [SerializeField] private Transform _conditionSelectionContent;
+        [SerializeField] private Button _closeConditionSelection;
 
         [Header("Поле ввода")]
         [SerializeField] private PlayerUIInputD100View _inputD100View;
@@ -65,17 +68,16 @@ namespace OnlineIM
         private PlayingToken _selectedToken;
         private CompositeDisposable _listSubscriptions = new();
         private readonly List<GameObject> _generatedRows = new();
+        private readonly List<GameObject> _conditionRows = new();
+        private readonly List<GameObject> _conditionChoices = new();
+        private CompositeDisposable _conditionSubscriptions = new();
+        private CompositeDisposable _choiceSubscriptions = new();
         private readonly int?[] _characteristicValues = new int?[CharacteristicNames.Length];
 
         private void Awake()
         {
-            if (_checkModifierDropdown != null)
-            {
-                _checkModifierDropdown.ClearOptions();
-                _checkModifierDropdown.AddOptions(new List<string> { "Нет модификатора", "Преимущество", "Помеха" });
-                _checkModifierDropdown.SetValueWithoutNotify(0);
-                _checkModifierDropdown.RefreshShownValue();
-            }
+            if (_conditionPrefab != null && _conditionPrefab.gameObject.scene.IsValid()) _conditionPrefab.gameObject.SetActive(false);
+            if (_conditionSelectionPanel != null) _conditionSelectionPanel.SetActive(false);
             SubscribeCharacteristicButtons();
             _takeDamage.OnClickAsObservable().Subscribe(_ => OpenHealthInput(true)).AddTo(this);
             _takeHeal.OnClickAsObservable().Subscribe(_ => OpenHealthInput(false)).AddTo(this);
@@ -86,6 +88,10 @@ namespace OnlineIM
                 _armorInput.onValueChanged.AsObservable().Subscribe(_ => SubmitCoverSettings()).AddTo(this);
             if (_armorToggle != null)
                 _armorToggle.OnValueChangedAsObservable().Subscribe(_ => SubmitCoverSettings()).AddTo(this);
+            if (_addConditionButton != null)
+                _addConditionButton.OnClickAsObservable().Subscribe(_ => OpenConditionSelection()).AddTo(this);
+            if (_closeConditionSelection != null)
+                _closeConditionSelection.OnClickAsObservable().Subscribe(_ => CloseConditionSelection()).AddTo(this);
         }
 
         private void SubscribeCharacteristicButtons()
@@ -100,7 +106,7 @@ namespace OnlineIM
                 {
                     var value = _characteristicValues[characteristicIndex];
                     if (value.HasValue && _inputD100View != null)
-                        _inputD100View.Show(value.Value, GetCheckModifier());
+                        _inputD100View.Show(value.Value);
                 }).AddTo(this);
             }
         }
@@ -136,6 +142,8 @@ namespace OnlineIM
             _removedSubscription?.Dispose();
             _healthInputView.Close();
             _selectedToken = token;
+            CloseConditionSelection();
+            if (_addConditionButton != null) _addConditionButton.interactable = token.CanRemove;
             if (_deleteToken != null) _deleteToken.interactable = token.CanRemove;
             if (_armorInput != null) _armorInput.interactable = token.CanControl;
             if (_armorToggle != null) _armorToggle.interactable = token.CanControl;
@@ -144,7 +152,7 @@ namespace OnlineIM
             _takeHeal.interactable = token.CanControl && token.Combat != null;
             _combatSubscription = token.CombatChanged.Subscribe(UpdateCombat);
             UpdateCombat(token.Combat);
-            _weaponView.Bind(token, equipment, powers);
+            _weaponView.Bind(token, equipment, powers, _inputD100View, this);
         }
 
         private void CloseRemovedToken()
@@ -164,12 +172,15 @@ namespace OnlineIM
             _takeDamage.interactable = _selectedToken != null && _selectedToken.CanControl;
             _takeHeal.interactable = _selectedToken != null && _selectedToken.CanControl;
             _wounds.text = $"{snapshot.wounds}/{snapshot.maximumWounds}";
+            if (snapshot.criticalWoundsVersion > 0)
+                _crit_wounds.text = snapshot.criticalWounds.ToString();
             var baseArmor = snapshot.coverSettingsVersion > 0 ? snapshot.baseArmor : snapshot.armor;
             _characterArmor.text = snapshot.coverEnabled ? $"{baseArmor} + {snapshot.coverValue}" : baseArmor.ToString();
             if (_armorInput != null && !_armorInput.isFocused)
                 _armorInput.SetTextWithoutNotify(snapshot.coverValue.ToString());
             if (_armorToggle != null)
                 _armorToggle.SetIsOnWithoutNotify(snapshot.coverEnabled);
+            ShowConditions(snapshot);
         }
 
         private void OnDestroy()
@@ -177,6 +188,58 @@ namespace OnlineIM
             _combatSubscription?.Dispose();
             _removedSubscription?.Dispose();
             _listSubscriptions.Dispose();
+            _conditionSubscriptions.Dispose();
+            _choiceSubscriptions.Dispose();
+        }
+
+        private void ShowConditions(CombatSnapshot snapshot)
+        {
+            _conditionSubscriptions.Dispose();
+            _conditionSubscriptions = new CompositeDisposable();
+            foreach (var row in _conditionRows) if (row != null) Destroy(row);
+            _conditionRows.Clear();
+            if (_conditionsContent == null || _conditionPrefab == null || snapshot.conditions == null) return;
+            foreach (var condition in snapshot.conditions)
+            {
+                if (condition == null) continue;
+                var definition = ConditionCatalog.Find(condition.id);
+                if (definition == null) continue;
+                var row = Instantiate(_conditionPrefab, _conditionsContent);
+                row.gameObject.SetActive(true);
+                var name = ConditionCatalog.DisplayName(definition, condition.severity);
+                if (condition.remainingTurns > 0) name += $" — осталось ходов: {condition.remainingTurns}";
+                row.Setup(name, _conditionIcons != null ? _conditionIcons.Find(condition.id, condition.severity) : null, _selectedToken != null && _selectedToken.CanRemove);
+                _conditionRows.Add(row.gameObject);
+                var id = condition.id;
+                _conditionSubscriptions.Add(row.InfoRequested.Subscribe(_ => ShowInfo(definition.description)));
+                _conditionSubscriptions.Add(row.RemoveRequested.Subscribe(_ => _selectedToken?.RequestCondition(id, true)));
+            }
+        }
+
+        private void OpenConditionSelection()
+        {
+            if (_selectedToken == null || !_selectedToken.CanRemove || _conditionSelectionPanel == null || _conditionSelectionContent == null || _conditionPrefab == null) return;
+            CloseConditionSelection();
+            foreach (var definition in ConditionCatalog.Definitions)
+            {
+                if (definition == null) continue;
+                var item = Instantiate(_conditionPrefab, _conditionSelectionContent);
+                item.gameObject.SetActive(true);
+                item.SetupChoice(definition.name, _conditionIcons != null ? _conditionIcons.Find(definition.id, 1) : null);
+                _conditionChoices.Add(item.gameObject);
+                var id = definition.id;
+                _choiceSubscriptions.Add(item.InfoRequested.Subscribe(_ => { _selectedToken?.RequestCondition(id, false); CloseConditionSelection(); }));
+            }
+            _conditionSelectionPanel.SetActive(true);
+        }
+
+        private void CloseConditionSelection()
+        {
+            _choiceSubscriptions.Dispose();
+            _choiceSubscriptions = new CompositeDisposable();
+            foreach (var item in _conditionChoices) if (item != null) Destroy(item);
+            _conditionChoices.Clear();
+            if (_conditionSelectionPanel != null) _conditionSelectionPanel.SetActive(false);
         }
 
         public void ShowCharacter(CharacterDto character, Sprite portrait)
@@ -187,7 +250,7 @@ namespace OnlineIM
             _fateObject.SetActive(true);
             _playerFateAmount.text = character.FatePoints.ToString();
             _crit_wounds.text = (GetCharacteristic(character.Characteristics, "Выносливость") / 10).ToString();
-            ShowSkillsAndTalents(character.Characteristics, character.Skills, character.Specializations, character.Talents);
+            ShowSkillsAndTalents(character.Characteristics, character.Skills, character.Specializations, character.Talents, character.Equipments);
         }
 
         public void ShowNpc(NpcDto npc, Sprite portrait, int number)
@@ -200,10 +263,10 @@ namespace OnlineIM
             _fateObject.SetActive(false);
             _npcResAmount.text = npc.Resolve.ToString();
             _crit_wounds.text = npc.CriticalWounds.ToString();
-            ShowSkillsAndTalents(npc.Characteristics, npc.Skills, npc.Specializations, npc.Talents);
+            ShowSkillsAndTalents(npc.Characteristics, npc.Skills, npc.Specializations, npc.Talents, npc.Equipments);
         }
 
-        private void ShowSkillsAndTalents(List<Characteristic> characteristics, List<SkillData> skills, List<SpecializationData> specializations, List<TalentData> talents)
+        private void ShowSkillsAndTalents(List<Characteristic> characteristics, List<SkillData> skills, List<SpecializationData> specializations, List<TalentData> talents, List<EquipmentData> equipment)
         {
             _listSubscriptions.Dispose();
             _listSubscriptions = new CompositeDisposable();
@@ -222,11 +285,11 @@ namespace OnlineIM
                 {
                     if (skill == null) continue;
                     var characteristic = characteristics?.Find(item => item != null && item.Name == skill.characteristic);
-                    AddSkillRow(skill.name, characteristic == null ? null : (int?)(characteristic.Level + skill.level * 5));
+                    AddSkillRow(skill.name, characteristic == null ? null : (int?)(characteristic.Level + skill.level * 5), EquipmentCheckBonusResolver.GetSuccessBonus(equipment, skill.name, null));
                     if (specializations != null)
                         foreach (var specialization in specializations)
                             if (specialization != null && string.Equals(specialization.skill, skill.name, System.StringComparison.OrdinalIgnoreCase))
-                                AddSkillRow(specialization.name, characteristic == null ? null : (int?)(characteristic.Level + skill.level * 5 + specialization.level * 5));
+                                AddSkillRow(specialization.name, characteristic == null ? null : (int?)(characteristic.Level + skill.level * 5 + specialization.level * 5), EquipmentCheckBonusResolver.GetSuccessBonus(equipment, skill.name, specialization.name));
                 }
 
             if (specializations != null)
@@ -234,7 +297,7 @@ namespace OnlineIM
                     if (specialization != null && (skills == null || !skills.Exists(skill => skill != null && string.Equals(skill.name, specialization.skill, System.StringComparison.OrdinalIgnoreCase))))
                     {
                         Debug.LogWarning($"[PlayerUIView] Skill '{specialization.skill}' for specialization '{specialization.name}' was not found.", this);
-                        AddSkillRow(specialization.name, null);
+                        AddSkillRow(specialization.name, null, 0);
                     }
 
             if (talents != null)
@@ -252,7 +315,7 @@ namespace OnlineIM
                 }
         }
 
-        private void AddSkillRow(string name, int? value)
+        private void AddSkillRow(string name, int? value, int bonusSuccesses)
         {
             var row = Instantiate(_skillViewprefab, _skillContent);
             row.SetSkill(name, value);
@@ -261,17 +324,16 @@ namespace OnlineIM
             _listSubscriptions.Add(row.Clicked.Subscribe(_ =>
             {
                 if (value.HasValue)
-                    _inputD100View.Show(value.Value, GetCheckModifier());
+                    _inputD100View.Show(value.Value, bonusSuccesses: bonusSuccesses);
                 else
                     Debug.LogWarning($"[PlayerUIView] Cannot roll '{name}': skill value is unavailable.", this);
             }));
         }
 
-        private CheckModifier GetCheckModifier()
+        public void ShowInfo(string message)
         {
-            return _checkModifierDropdown != null && _checkModifierDropdown.value >= 0 && _checkModifierDropdown.value <= 2
-                ? (CheckModifier)_checkModifierDropdown.value
-                : CheckModifier.None;
+            if (_infoView != null) _infoView.Show(message);
+            else Debug.LogWarning($"[PlayerUIView] {message}", this);
         }
 
         private void ShowCommon(string name, string speed, List<Characteristic> characteristics, Sprite portrait)

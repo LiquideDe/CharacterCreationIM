@@ -12,17 +12,23 @@ namespace OnlineIM
     {
         private readonly ReactiveProperty<int> _currentWounds;
         private readonly ReactiveProperty<int> _maximumWounds;
+        private readonly ReactiveProperty<int> _criticalWounds;
         private readonly ReactiveProperty<int> _baseArmor;
         private readonly ReactiveProperty<int> _coverArmor;
         private readonly ReactiveProperty<int> _effectiveArmor;
         private readonly ReactiveProperty<int> _additionalSuccesses;
         private readonly ReactiveProperty<int> _warpCharges;
         private readonly Dictionary<string, RangedWeaponAmmoState> _rangedWeaponAmmoByName = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _conditions = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _conditionTurns = new(StringComparer.Ordinal);
 
         public string TokenId { get; }
         public string DisplayName { get; private set; }
         public int CurrentWounds => _currentWounds.Value;
         public int MaximumWounds => _maximumWounds.Value;
+        public int CriticalWounds => _criticalWounds.Value;
+        public int MaximumCriticalWounds { get; private set; }
+        public bool IsDead => CurrentWounds == 0 && CriticalWounds == 0;
         public int BaseArmor => _baseArmor.Value;
         public int CoverArmor => _coverArmor.Value;
         public int CoverValue { get; private set; }
@@ -33,13 +39,14 @@ namespace OnlineIM
         public int MaximumWarpCharges { get; private set; }
         public Observable<int> WarpChargesChanged => _warpCharges;
         public IReadOnlyDictionary<string, RangedWeaponAmmoState> RangedWeaponAmmoByName => _rangedWeaponAmmoByName;
+        public IReadOnlyDictionary<string, int> Conditions => _conditions;
 
         public Observable<int> CurrentWoundsChanged => _currentWounds;
         public Observable<int> MaximumWoundsChanged => _maximumWounds;
         public Observable<int> EffectiveArmorChanged => _effectiveArmor;
         public Observable<int> AdditionalSuccessesChanged => _additionalSuccesses;
 
-        internal CombatantState(string tokenId, string displayName, int maximumWounds, int maximumWarpCharges)
+        internal CombatantState(string tokenId, string displayName, int maximumWounds, int maximumWarpCharges, int maximumCriticalWounds)
         {
             if (string.IsNullOrWhiteSpace(tokenId))
                 throw new ArgumentException("Token id is required.", nameof(tokenId));
@@ -48,6 +55,8 @@ namespace OnlineIM
             DisplayName = displayName ?? string.Empty;
             _maximumWounds = new ReactiveProperty<int>(Math.Max(0, maximumWounds));
             _currentWounds = new ReactiveProperty<int>(_maximumWounds.Value);
+            MaximumCriticalWounds = Math.Max(0, maximumCriticalWounds);
+            _criticalWounds = new ReactiveProperty<int>(MaximumCriticalWounds);
             _baseArmor = new ReactiveProperty<int>();
             _coverArmor = new ReactiveProperty<int>();
             _effectiveArmor = new ReactiveProperty<int>();
@@ -66,6 +75,11 @@ namespace OnlineIM
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             SetMaximumWounds(snapshot.maximumWounds, false);
             _currentWounds.Value = Math.Clamp(snapshot.wounds, 0, _maximumWounds.Value);
+            if (snapshot.criticalWoundsVersion > 0)
+            {
+                MaximumCriticalWounds = Math.Max(0, snapshot.maximumCriticalWounds);
+                _criticalWounds.Value = Math.Clamp(snapshot.criticalWounds, 0, MaximumCriticalWounds);
+            }
             SetBaseArmor(baseArmor);
             SetCoverSettings(snapshot.coverSettingsVersion > 0 ? snapshot.coverValue : coverArmor,
                 snapshot.coverSettingsVersion > 0 ? snapshot.coverEnabled : coverArmor > 0);
@@ -73,10 +87,48 @@ namespace OnlineIM
             MaximumWarpCharges = Math.Max(0, snapshot.maximumWarp);
             _warpCharges.Value = Math.Clamp(snapshot.warp, 0, MaximumWarpCharges);
             _rangedWeaponAmmoByName.Clear();
+            _conditions.Clear();
+            _conditionTurns.Clear();
+            if (snapshot.conditions != null)
+                foreach (var condition in snapshot.conditions)
+                    if (condition != null && !string.IsNullOrWhiteSpace(condition.id) && condition.severity >= 1 && condition.severity <= 2)
+                    {
+                        _conditions[condition.id] = condition.severity;
+                        if (condition.remainingTurns > 0) _conditionTurns[condition.id] = condition.remainingTurns;
+                    }
             if (snapshot.ammo != null)
                 foreach (var item in snapshot.ammo)
                     if (item != null && !string.IsNullOrWhiteSpace(item.name))
                         SetRangedWeaponAmmo(item.name, item.capacity, item.current, item.reserve);
+        }
+
+        internal void AddCondition(ConditionDefinition definition, int durationTurns = 0)
+        {
+            if (definition == null || string.IsNullOrWhiteSpace(definition.id)) return;
+            _conditions.TryGetValue(definition.id, out var current);
+            _conditions[definition.id] = definition.hasSeverityLevels ? Math.Min(2, current + 1) : 1;
+            if (current == 0 && durationTurns > 0) _conditionTurns[definition.id] = durationTurns;
+        }
+
+        internal void RemoveCondition(string id)
+        {
+            _conditions.Remove(id);
+            _conditionTurns.Remove(id);
+        }
+
+        public int GetConditionTurns(string id) => _conditionTurns.TryGetValue(id, out var turns) ? turns : 0;
+
+        internal bool AdvanceConditionTurns()
+        {
+            if (_conditionTurns.Count == 0) return false;
+            var ids = new List<string>(_conditionTurns.Keys);
+            foreach (var id in ids)
+            {
+                var remaining = _conditionTurns[id] - 1;
+                if (remaining <= 0) RemoveCondition(id);
+                else _conditionTurns[id] = remaining;
+            }
+            return true;
         }
 
         internal void SetDisplayName(string displayName)
@@ -95,6 +147,13 @@ namespace OnlineIM
         internal void ChangeWounds(int delta)
         {
             _currentWounds.Value = (int)Math.Clamp((long)_currentWounds.Value + delta, 0L, (long)_maximumWounds.Value);
+        }
+
+        internal void ApplyDamage(int damage)
+        {
+            if (damage <= 0) return;
+            if (CurrentWounds > 0) ChangeWounds(-damage);
+            else if (_criticalWounds.Value > 0) _criticalWounds.Value--;
         }
 
         internal void SetBaseArmor(int armor)
@@ -154,6 +213,7 @@ namespace OnlineIM
         {
             _currentWounds.Dispose();
             _maximumWounds.Dispose();
+            _criticalWounds.Dispose();
             _baseArmor.Dispose();
             _coverArmor.Dispose();
             _effectiveArmor.Dispose();
