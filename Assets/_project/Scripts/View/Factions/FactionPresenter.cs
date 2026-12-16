@@ -179,6 +179,8 @@ namespace CharacterCreation.Background
 
             if (_currentFaction.gear.choice != null && _currentFaction.gear.choice.Count > 0)            
                 _view.SetList(_currentFaction.gear.choice, "Выберите следующую экипировку:", _currentFaction.gear.amount_choice);
+            if (_currentFaction.gear.choice_groups != null && _currentFaction.gear.choice_groups.Count > 0)
+                _view.SetChooseGroup(_currentFaction.gear.choice_groups, "Выберите следующую экипировку:", _currentFaction.gear.amount_choice);
             
 
             if (_currentFaction.implants_data != null)
@@ -211,7 +213,7 @@ namespace CharacterCreation.Background
                     _view.SetText($"Вы получаете {_currentTemplate.gear.money} соляров", false);
             }
 
-            if (_currentTemplate.implants != null)
+            if (_currentTemplate.implants != null && _currentTemplate.implants.Count > 0)
             {
                 _view.SetList(_currentTemplate.implants, "Импланты", 1);
             }
@@ -266,6 +268,16 @@ namespace CharacterCreation.Background
             }
             else if(!_isFactionShow)
             {
+                var selectedImplant = _view.GetCanChosen()
+                    .Where(item => item.IsSelected)
+                    .SelectMany(item => item.Talents)
+                    .FirstOrDefault(name => _currentTemplate.implants != null && _currentTemplate.implants.Contains(name));
+                if (_currentTemplate.implants != null && _currentTemplate.implants.Count > 0 && selectedImplant == null)
+                {
+                    _audioManager.PlayError();
+                    return;
+                }
+
                 _audioManager.PlayConfirm();
                 ApplyBonusesCharacterictis(_character, _currentTemplate.fixed_bonus);
                 foreach (var item in _currentTemplate.skill_upgrades.upgrades)
@@ -287,6 +299,9 @@ namespace CharacterCreation.Background
                     _character.Equipments.Add(_equipmentParser.TryGetEquipment(item));
 
                 _character.Money.Value += _currentTemplate.gear.money;
+                _character.Influence.TryAdd(_currentTemplate.influence_bonus.faction, _currentTemplate.influence_bonus.amount);
+                if (selectedImplant != null && _finderData.TryGet(selectedImplant, out AugmeticData augmeticData))
+                    _character.Augmetics.Add(augmeticData);
             }
             else
             {

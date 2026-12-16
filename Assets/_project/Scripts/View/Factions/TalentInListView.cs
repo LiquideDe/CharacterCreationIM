@@ -49,13 +49,7 @@ namespace CharacterCreation.Background
 
         private void SetText()
         {
-            _nameText.text = string.Empty;
-            foreach (var item in _talents)
-            {
-                _nameText.text += item;
-                if(item != _talents[^1])
-                    _nameText.text += ", ";
-            }
+            _nameText.text = string.Join(", ", _talents);
         }
 
     }
