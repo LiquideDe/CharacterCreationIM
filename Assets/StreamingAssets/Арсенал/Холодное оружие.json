@@ -1,5 +1,14 @@
 {"data":[
 {
+  "name": "Мономеч",
+  "type": "Мирское оружие",
+  "specialization": { "skill": "Бой", "specialization": "Одноручное" },
+  "damage": 2,
+  "weight": 1,
+  "properties": ["Бронебойное(2)"],
+  "description": "Меч с моно-модификацией."
+},
+{
 	"name": "Цепной топор",
   "type": "Цепное оружие",
   "specialization": {

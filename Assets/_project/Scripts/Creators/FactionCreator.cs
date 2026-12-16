@@ -215,6 +215,7 @@ namespace CharacterCreation
         public int money;
         public int amount_choice;
         public List<string> choice; // опционально
+        public List<List<string>> choice_groups; // варианты из одного или нескольких предметов
     }
 
     [System.Serializable]
