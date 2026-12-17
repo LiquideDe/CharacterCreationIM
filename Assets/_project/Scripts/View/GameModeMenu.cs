@@ -3,6 +3,9 @@ using R3;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using TMPro;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace CharacterCreation
 {
@@ -16,23 +19,61 @@ namespace CharacterCreation
         [SerializeField] private Button characterEditorButton;
         [SerializeField] private Button onlineButton;
         [SerializeField] private Button exitButton;
+        [SerializeField] private Button synchronizeCharactersButton;
+        [SerializeField] private TMP_Text synchronizationStatus;
 
         [Header("Scenes")]
         [SerializeField] private string characterEditorSceneName = "GameScene";
         [SerializeField] private string onlineSceneName = "OnlineScene";
 
         private readonly CompositeDisposable _subscriptions = new();
+        private readonly CancellationTokenSource _syncCancellation = new();
+        private bool _syncInProgress;
 
         private void Awake()
         {
             SubscribeButton(characterEditorButton, OpenCharacterEditor, nameof(characterEditorButton));
             SubscribeButton(onlineButton, OpenOnline, nameof(onlineButton));
             SubscribeButton(exitButton, ExitApplication, nameof(exitButton));
+            if (synchronizeCharactersButton != null)
+                _subscriptions.Add(synchronizeCharactersButton.OnClickAsObservable().Subscribe(unit => { _ = SynchronizeCharacters(); }));
         }
 
         private void OnDestroy()
         {
             _subscriptions.Dispose();
+            _syncCancellation.Cancel();
+            _syncCancellation.Dispose();
+        }
+
+        private async Task SynchronizeCharacters()
+        {
+            if (_syncInProgress) return;
+            _syncInProgress = true;
+            if (synchronizeCharactersButton != null) synchronizeCharactersButton.interactable = false;
+            SetSyncStatus("Синхронизация персонажей…");
+            try
+            {
+                var service = new CharacterCloudSyncService(_syncCancellation.Token);
+                SetSyncStatus(await service.Synchronize());
+            }
+            catch (OperationCanceledException) { }
+            catch (InvalidOperationException exception) { SetSyncStatus(exception.Message); }
+            catch (Exception exception) when (exception is System.IO.IOException || exception is UnauthorizedAccessException)
+            { SetSyncStatus("Не удалось прочитать или записать локальные файлы персонажей."); }
+            catch (Exception) { SetSyncStatus("Не удалось завершить синхронизацию персонажей."); }
+            finally
+            {
+                _syncInProgress = false;
+                if (this != null && synchronizeCharactersButton != null) synchronizeCharactersButton.interactable = true;
+            }
+        }
+
+        private void SetSyncStatus(string message)
+        {
+            if (this == null) return;
+            if (synchronizationStatus != null) synchronizationStatus.text = message;
+            else Debug.Log($"[CharacterCloudSync] {message}", this);
         }
 
         private void OpenCharacterEditor()

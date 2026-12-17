@@ -6,6 +6,8 @@ using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
 using System.Collections.Generic;
+using System.Text;
+using TMPro;
 
 namespace OnlineIM
 {
@@ -23,6 +25,9 @@ namespace OnlineIM
         [SerializeField] private GameObject _list;
         [SerializeField] private Button _nextTurn;
         [SerializeField] private OnlineMapCameraController _cameraController;
+        [SerializeField] private TMP_Text _logText;
+        [SerializeField] private Color _logColorA = new Color(0.95f, 0.85f, 0.6f);
+        [SerializeField] private Color _logColorB = new Color(0.8f, 0.87f, 0.95f);
 
         private readonly CompositeDisposable _subscriptions = new();
         private Coroutine _mapLoadCoroutine;
@@ -106,6 +111,23 @@ namespace OnlineIM
                 _rowSubscriptions.Add(row.FocusRequested.Subscribe(FocusToken));
                 _rowSubscriptions.Add(row.InitiativeChangeRequested.Subscribe(delta => _initiativeRequested.OnNext(new InitiativeChange(row.TokenId, delta))));
             }
+        }
+
+        public void ShowSessionLog(SessionLogSnapshot snapshot)
+        {
+            if (_logText == null) return;
+            var builder = new StringBuilder();
+            if (snapshot?.entries != null)
+                foreach (var entry in snapshot.entries)
+                {
+                    if (entry == null) continue;
+                    if (builder.Length > 0) builder.Append('\n');
+                    var color = ColorUtility.ToHtmlStringRGB(entry.alternate ? _logColorB : _logColorA);
+                    var message = (entry.message ?? string.Empty).Replace("<", "＜").Replace(">", "＞").Replace('\n', ' ').Replace('\r', ' ');
+                    builder.Append("<color=#").Append(color).Append('>').Append(message).Append("</color>");
+                }
+            _logText.richText = true;
+            _logText.text = builder.ToString();
         }
 
         private void FocusToken(int tokenId)

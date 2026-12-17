@@ -37,6 +37,11 @@ namespace OnlineIM
         public int AdditionalSuccesses => _additionalSuccesses.Value;
         public int WarpCharges => _warpCharges.Value;
         public int MaximumWarpCharges { get; private set; }
+        public int FatePoints { get; private set; }
+        public string EquippedWeapon { get; private set; }
+        public int Reactions { get; private set; } = 1;
+        public int CounterattacksRemaining { get; private set; }
+        public int MaximumCounterattacks { get; private set; }
         public Observable<int> WarpChargesChanged => _warpCharges;
         public IReadOnlyDictionary<string, RangedWeaponAmmoState> RangedWeaponAmmoByName => _rangedWeaponAmmoByName;
         public IReadOnlyDictionary<string, int> Conditions => _conditions;
@@ -70,6 +75,38 @@ namespace OnlineIM
             _warpCharges.Value = (int)Math.Clamp((long)_warpCharges.Value + amount, 0L, (long)MaximumWarpCharges);
         }
 
+        internal void SetFatePoints(int value) => FatePoints = Math.Max(0, value);
+        internal void SetEquippedWeapon(string value) => EquippedWeapon = value ?? string.Empty;
+        internal void SetMaximumCounterattacks(int value)
+        {
+            MaximumCounterattacks = Math.Max(0, value);
+            CounterattacksRemaining = MaximumCounterattacks;
+        }
+        internal void RestoreTurnResources()
+        {
+            Reactions = 1;
+            CounterattacksRemaining = MaximumCounterattacks;
+        }
+        internal bool TrySpendCounterattack()
+        {
+            if (CounterattacksRemaining <= 0) return false;
+            CounterattacksRemaining--;
+            return true;
+        }
+        internal bool TrySpendReaction()
+        {
+            if (Reactions <= 0) return false;
+            Reactions = 0;
+            return true;
+        }
+
+        internal bool TrySpendFate()
+        {
+            if (FatePoints <= 0) return false;
+            FatePoints--;
+            return true;
+        }
+
         internal void Restore(CombatSnapshot snapshot, int baseArmor, int coverArmor)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
@@ -86,6 +123,11 @@ namespace OnlineIM
             SetAdditionalSuccesses(snapshot.additionalSuccesses);
             MaximumWarpCharges = Math.Max(0, snapshot.maximumWarp);
             _warpCharges.Value = Math.Clamp(snapshot.warp, 0, MaximumWarpCharges);
+            if (snapshot.fateVersion > 0) SetFatePoints(snapshot.fatePoints);
+            if (snapshot.equippedWeaponVersion > 0) SetEquippedWeapon(snapshot.equippedWeapon);
+            if (snapshot.reactionVersion > 0) Reactions = Math.Clamp(snapshot.reactions, 0, 1);
+            if (snapshot.counterattacksVersion > 0)
+                CounterattacksRemaining = Math.Clamp(snapshot.counterattacksRemaining, 0, MaximumCounterattacks);
             _rangedWeaponAmmoByName.Clear();
             _conditions.Clear();
             _conditionTurns.Clear();

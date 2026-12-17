@@ -150,6 +150,7 @@ namespace CharacterCreation
     public class MeleeWeaponData : EquipmentData
     {
         public string type;
+        public string damageCharacteristic;
         public WeaponSpecialization specialization;
         public int damage;
     }

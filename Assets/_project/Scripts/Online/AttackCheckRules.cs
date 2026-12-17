@@ -30,6 +30,9 @@ namespace OnlineIM
         }
 
         public static int BurstLevel(RangedWeaponData weapon, string propertyName)
+            => WeaponPropertyLevel(weapon, propertyName);
+
+        public static int WeaponPropertyLevel(MeleeWeaponData weapon, string propertyName)
         {
             if (weapon?.properties == null) return 0;
             foreach (var property in weapon.properties)
@@ -38,7 +41,7 @@ namespace OnlineIM
                 var text = property.Trim();
                 var paren = text.IndexOf('(');
                 var name = (paren < 0 ? text : text.Substring(0, paren)).Trim();
-                if (!string.Equals(name, propertyName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(name.Replace('ё', 'е').Replace('Ё', 'Е'), propertyName.Replace('ё', 'е').Replace('Ё', 'Е'), StringComparison.OrdinalIgnoreCase)) continue;
                 if (paren < 0) return 1;
                 var end = text.IndexOf(')', paren + 1);
                 return end > paren && int.TryParse(text.Substring(paren + 1, end - paren - 1), out var level) && level > 0 ? level : 0;

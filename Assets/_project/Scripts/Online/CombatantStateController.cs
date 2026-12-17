@@ -20,6 +20,8 @@ namespace OnlineIM
                 throw new ArgumentNullException(nameof(character));
 
             var state = CreateOrReplace(tokenId, character.Name, CalculateMaximumWounds(character.Characteristics), CalculateMaximumWarpCharges(character.Characteristics, character.Talents), GetCharacteristicBonus(character.Characteristics, "Выносливость"));
+            state.SetFatePoints(character.FatePoints);
+            state.SetMaximumCounterattacks(CountCounterattacks(character.Talents));
             state.SetBaseArmor(CalculateBodyArmor(character.Equipments, character.Augmetics));
             return state;
         }
@@ -30,6 +32,7 @@ namespace OnlineIM
                 throw new ArgumentNullException(nameof(npc));
 
             var state = CreateOrReplace(tokenId, npc.Name, CalculateMaximumWounds(npc.Characteristics), CalculateMaximumWarpCharges(npc.Characteristics, npc.Talents), npc.CriticalWounds);
+            state.SetMaximumCounterattacks(CountCounterattacks(npc.Talents));
             state.SetBaseArmor(CalculateBodyArmor(npc.Equipments, npc.Augmetics));
             return state;
         }
@@ -161,6 +164,16 @@ namespace OnlineIM
             return GetCharacteristicBonus(characteristics, "Сила")
                 + GetCharacteristicBonus(characteristics, "Сила воли")
                 + GetCharacteristicBonus(characteristics, "Выносливость") * 2;
+        }
+
+        private static int CountCounterattacks(IEnumerable<TalentData> talents)
+        {
+            var count = 0;
+            if (talents != null)
+                foreach (var talent in talents)
+                    if (talent != null && string.Equals(talent.name?.Trim(), "Контратака", StringComparison.OrdinalIgnoreCase))
+                        count++;
+            return count;
         }
 
         private static int CalculateBodyArmor(IEnumerable<EquipmentData> equipment, IEnumerable<AugmeticData> augmetics)

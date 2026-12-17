@@ -105,6 +105,8 @@ namespace OnlineIM
 
         private bool CanStartMapPan()
         {
+            var session = FindFirstObjectByType<OnlineSessionState>();
+            if (session != null && session.IsDrawingMode) return false;
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
                 return false;
 

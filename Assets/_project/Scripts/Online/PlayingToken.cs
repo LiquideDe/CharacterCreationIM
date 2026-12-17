@@ -10,6 +10,7 @@ using UnityEngine.EventSystems;
 using R3;
 using System.Collections.Generic;
 using CharacterCreation;
+using TMPro;
 
 namespace OnlineIM
 {
@@ -17,6 +18,7 @@ namespace OnlineIM
     {
         [SerializeField] private SpriteRenderer _spriteRenderer;
         [SerializeField] private SpriteRenderer _deathMarker;
+        [SerializeField] private TextMeshPro _nameText;
         [SerializeField, Min(0.1f)] private float _diameterWorldUnits = 1.25f;
         [SerializeField] private ConditionIconCatalog _conditionIcons;
         [SerializeField] private Transform _conditionIconRoot;
@@ -40,6 +42,7 @@ namespace OnlineIM
         private List<SpecializationData> _attackSpecializations;
         private List<EquipmentData> _attackEquipment;
         private List<PsyData> _attackPowers;
+        private List<TalentData> _attackTalents;
         private readonly Dictionary<string, PendingPsychicCheck> _pendingPsychicChecks = new();
         public Observable<AttackConfirmation> AttackConfirmed => _attackConfirmed;
         private CombatantStateController _combatants;
@@ -63,6 +66,8 @@ namespace OnlineIM
 
         private void OnMouseDown()
         {
+            var session = FindFirstObjectByType<OnlineSessionState>();
+            if (session != null && session.IsDrawingMode) { _pointerStartedOverUi = true; return; }
             _pointerDownPosition = Input.mousePosition;
             _isDragging = false;
             _pointerStartedOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
@@ -80,14 +85,60 @@ namespace OnlineIM
         public string AssetDirectoryName => _assetDirectoryName.Value;
         public Sprite Portrait => _spriteRenderer != null ? _spriteRenderer.sprite : null;
 
-        public void BindAttackData(List<Characteristic> characteristics, List<SkillData> skills, List<SpecializationData> specializations, List<EquipmentData> equipment, List<PsyData> powers)
+        public void RequestLogCheck(string description, int roll, long target, bool passed, long degrees)
+        {
+            if (IsClientInitialized && !string.IsNullOrWhiteSpace(description))
+                LogCheckServerRpc(description, roll, target, passed, degrees);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void LogCheckServerRpc(string description, int roll, long target, bool passed, long degrees, NetworkConnection sender = null)
+        {
+            if (sender == null || !sender.IsValid || (!sender.IsHost && AssetDirectoryName == OnlineAssetCatalog.TokensNpcDirectory) || _battleSession == null ||
+                string.IsNullOrWhiteSpace(description) || description.Length > 300 || roll < 1 || roll > 100 || degrees < 0 || degrees > 1000) return;
+            var result = passed ? $"успех, КУ: {degrees}" : $"провал, провалов: {degrees}";
+            _battleSession.AddSessionLog($"{_battleSession.GetTokenLogName(this)} {description}, выпало {roll}/{target}, {result}.");
+        }
+
+        public void BindAttackData(List<Characteristic> characteristics, List<SkillData> skills, List<SpecializationData> specializations, List<EquipmentData> equipment, List<PsyData> powers, List<TalentData> talents)
         {
             _attackCharacteristics = characteristics;
             _attackSkills = skills;
             _attackSpecializations = specializations;
             _attackEquipment = equipment;
             _attackPowers = powers;
+            _attackTalents = talents;
         }
+
+        internal CombatantState ServerCombatState => _combatants != null && _combatants.TryGet(_combatId, out var state) ? state : null;
+        internal bool IsNpc => AssetDirectoryName == OnlineAssetCatalog.TokensNpcDirectory;
+        internal bool CanBeControlledBy(NetworkConnection connection) => connection != null && connection.IsValid && (connection.IsHost || Owner == connection);
+        internal MeleeWeaponData FindWeapon(string name) => _attackEquipment?.Find(item => item is MeleeWeaponData && item.name == name) as MeleeWeaponData;
+        internal bool HasTalent(string name) => _attackTalents != null && _attackTalents.Exists(item => item != null && string.Equals(item.name, name, StringComparison.OrdinalIgnoreCase));
+        internal int CharacteristicBonus(string name)
+        {
+            var characteristic = _attackCharacteristics?.Find(item => item != null && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            return Math.Max(0, (characteristic?.Level ?? 0) / 10);
+        }
+        internal bool TryWeaponTarget(MeleeWeaponData weapon, out int target) =>
+            AttackCheckRules.TryTarget(_attackCharacteristics, _attackSkills, _attackSpecializations,
+                weapon?.specialization?.skill, weapon?.specialization?.specialization,
+                weapon is RangedWeaponData ? "Дальний бой" : "Ближний бой", out target);
+        internal bool TryDodgeTarget(out int target) =>
+            AttackCheckRules.TryTarget(_attackCharacteristics, _attackSkills, _attackSpecializations,
+                "Рефлексы", "Уклонение", "Ловкость", out target);
+        internal int WeaponSuccessBonus(MeleeWeaponData weapon) =>
+            EquipmentCheckBonusResolver.GetSuccessBonus(_attackEquipment, weapon?.specialization?.skill, weapon?.specialization?.specialization);
+        internal void PublishVersusCombatState() => PublishCombatState();
+        internal void RestoreTurnResources()
+        {
+            var state = ServerCombatState;
+            if (state == null || (state.Reactions > 0 && state.CounterattacksRemaining == state.MaximumCounterattacks)) return;
+            state.RestoreTurnResources();
+            PublishCombatState();
+        }
+        internal bool SpendVersusAmmo(string weaponName, int count) => _combatants != null && _combatants.TrySpendAmmo(_combatId, weaponName, count);
+        internal void ApplyVersusDamage(int amount) => _combatants?.ApplyDamage(_combatId, amount);
 
         public void RequestAttack(string actionId, string name, bool isPsychic, int fireMode)
         {
@@ -131,11 +182,17 @@ namespace OnlineIM
                         fireMode == 2 && longLevel > 0 && longLevel <= int.MaxValue / 5 ? 5 * longLevel : 0;
                     if (cost == 0) error = "Выбранный режим стрельбы недоступен.";
                     else if (!_combatants.TrySpendAmmo(_combatId, weapon.name, cost)) error = "Недостаточно патронов в магазине.";
-                    else PublishCombatState();
+                    else
+                    {
+                        _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} использует {weapon.name}: потрачено патронов {cost}.");
+                        PublishCombatState();
+                    }
                 }
                 if (weapon != null && string.IsNullOrEmpty(error))
                     bonusSuccesses = EquipmentCheckBonusResolver.GetSuccessBonus(_attackEquipment, weapon.specialization?.skill, weapon.specialization?.specialization);
             }
+            if (!string.IsNullOrEmpty(error))
+                _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} не может использовать {name}: {error}");
             ConfirmAttackTargetRpc(sender, actionId, string.IsNullOrEmpty(error), target, isPsychic, error, bonusSuccesses, targetModifier);
         }
 
@@ -163,7 +220,10 @@ namespace OnlineIM
             var passed = roll <= target || bonusSuccesses > failedDegrees;
             var remainingFailures = Math.Max(0, failedDegrees - bonusSuccesses);
             var gained = passed ? pending.WarpCharge : (int)Math.Min(remainingFailures, pending.WarpCharge);
+            var before = _combatants.TryGet(_combatId, out var state) ? state.WarpCharges : 0;
             _combatants.ChangeWarpCharges(_combatId, gained);
+            if (_combatants.TryGet(_combatId, out state))
+                _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} получает варп-заряды: +{state.WarpCharges - before} (теперь {state.WarpCharges}/{state.MaximumWarpCharges}).");
             PublishCombatState();
         }
 
@@ -206,6 +266,7 @@ namespace OnlineIM
             _isDead.OnChange += (_, next, _) => ApplyDeathMarker(next);
             _assetFileName.OnChange += HandleAssetChanged;
             _assetDirectoryName.OnChange += HandleAssetDirectoryChanged;
+            _npcNumber.OnChange += (_, _, _) => RefreshName();
             _position.OnChange += (_, next, _) => transform.position = next;
             _combatSnapshot.OnChange += (_, next, asServer) =>
             {
@@ -259,6 +320,9 @@ namespace OnlineIM
                     else Debug.LogError("[PlayingToken] Condition 'helplessness' is missing from the catalog.", this);
                 }
             }
+            state.Conditions.TryGetValue(id, out var currentSeverity);
+            var conditionName = ConditionCatalog.DisplayName(definition, currentSeverity > 0 ? currentSeverity : 1);
+            _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)}: {(remove ? "снято состояние" : "получено состояние")} {conditionName}.");
             PublishCombatState();
         }
 
@@ -268,6 +332,7 @@ namespace OnlineIM
             if (!state.Conditions.TryGetValue(ConditionCatalog.Burning, out var severity)) return;
             var damage = UnityEngine.Random.Range(1, severity >= 2 ? 11 : 6);
             _combatants.ApplyDamage(_combatId, damage);
+            _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} получает {damage} урона от горения; броня игнорируется.");
             PublishCombatState();
             Debug.Log($"[PlayingToken] Burning: {AssetFileName}, severity {severity}, damage {damage} (ignores armor).", this);
         }
@@ -280,10 +345,21 @@ namespace OnlineIM
             {
                 var damage = severity >= 2 ? 3 : 1;
                 _combatants.ApplyDamage(_combatId, damage);
+                _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} получает {damage} урона от кровотечения; броня игнорируется.");
                 changed = true;
                 Debug.Log($"[PlayingToken] Bleeding: {AssetFileName}, severity {severity}, damage {damage} (ignores armor).", this);
             }
-            if (_combatants.AdvanceConditionTurns(_combatId)) changed = true;
+            var previousConditions = new List<string>(state.Conditions.Keys);
+            if (_combatants.AdvanceConditionTurns(_combatId))
+            {
+                changed = true;
+                foreach (var id in previousConditions)
+                    if (!state.Conditions.ContainsKey(id))
+                    {
+                        var definition = ConditionCatalog.Find(id);
+                        _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)}: закончилось состояние {definition?.name ?? id}.");
+                    }
+            }
             if (changed) PublishCombatState();
         }
 
@@ -347,10 +423,26 @@ namespace OnlineIM
         public void RequestReload(string weaponName) => ChangeCombatServerRpc(1, weaponName, 0);
         public void RequestAddMagazine(string weaponName) => ChangeCombatServerRpc(2, weaponName, 0);
 
-        public void RequestHealthChange(bool isDamage, int amount, bool ignoreArmor)
+        public void RequestEquippedWeapon(string weaponName)
         {
-            if (IsClientInitialized && amount > 0)
-                ChangeHealthServerRpc(isDamage, amount, ignoreArmor);
+            if (IsClientInitialized && CanControl) SetEquippedWeaponServerRpc(weaponName ?? string.Empty);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void SetEquippedWeaponServerRpc(string weaponName, NetworkConnection sender = null)
+        {
+            if (sender == null || !sender.IsValid || (!sender.IsHost && Owner != sender) ||
+                _combatants == null || !_combatants.TryGet(_combatId, out var state) || weaponName == null ||
+                (weaponName.Length > 0 && (_attackEquipment == null ||
+                    !_attackEquipment.Exists(item => item is MeleeWeaponData && item.name == weaponName)))) return;
+            state.SetEquippedWeapon(weaponName);
+            PublishCombatState();
+        }
+
+        public void RequestHealthChange(bool isDamage, int amount, bool ignoreArmor, int penetration)
+        {
+            if (IsClientInitialized && amount > 0 && penetration >= 0)
+                ChangeHealthServerRpc(isDamage, amount, ignoreArmor, penetration);
         }
 
         public void RequestCoverSettings(int amount, bool enabled)
@@ -365,20 +457,34 @@ namespace OnlineIM
             if (sender == null || !sender.IsValid || (!sender.IsHost && Owner != sender) || amount < 0 ||
                 _combatants == null || !_combatants.TryGet(_combatId, out _)) return;
             _combatants.SetCoverSettings(_combatId, amount, enabled);
+            _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)}: укрытие {(enabled ? $"включено (+{amount} брони)" : "выключено")}.");
             PublishCombatState();
         }
 
         [ServerRpc(RequireOwnership = false)]
-        private void ChangeHealthServerRpc(bool isDamage, int amount, bool ignoreArmor, NetworkConnection sender = null)
+        private void ChangeHealthServerRpc(bool isDamage, int amount, bool ignoreArmor, int penetration, NetworkConnection sender = null)
         {
-            if (sender == null || (!sender.IsHost && Owner != sender) || amount <= 0 ||
+            if (sender == null || (!sender.IsHost && Owner != sender) || amount <= 0 || penetration < 0 ||
                 _combatants == null || !_combatants.TryGet(_combatId, out var state))
                 return;
 
+            var beforeWounds = state.CurrentWounds;
+            var beforeCritical = state.CriticalWounds;
             if (isDamage)
-                _combatants.ApplyDamage(_combatId, ignoreArmor ? amount : Math.Max(0, amount - state.EffectiveArmor));
+            {
+                var armor = ignoreArmor ? 0 : Math.Max(0, state.EffectiveArmor - penetration);
+                var effectiveDamage = Math.Max(0, amount - armor);
+                _combatants.ApplyDamage(_combatId, effectiveDamage);
+                var critical = beforeCritical - state.CriticalWounds;
+                var extra = critical > 0 ? $", потеряно критических ран: {critical}" : string.Empty;
+                var armorDescription = ignoreArmor ? "игнорируется" : $"{state.EffectiveArmor}, бронепробитие {penetration}, учитывается {armor}";
+                _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} получает урон {amount}, броня {armorDescription}, итого урона {effectiveDamage}, потеряно ран: {beforeWounds - state.CurrentWounds}{extra}.");
+            }
             else
+            {
                 _combatants.Heal(_combatId, amount);
+                _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} лечится на {amount}, восстановлено ран: {state.CurrentWounds - beforeWounds}.");
+            }
             PublishCombatState();
         }
 
@@ -395,11 +501,13 @@ namespace OnlineIM
                     break;
                 case 1:
                     if (string.IsNullOrEmpty(weaponName)) return;
-                    _combatants.Reload(_combatId, weaponName);
+                    var loaded = _combatants.Reload(_combatId, weaponName);
+                    _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} перезаряжает {weaponName}: добавлено {loaded} патронов.");
                     break;
                 case 2:
                     if (string.IsNullOrEmpty(weaponName)) return;
-                    _combatants.AddMagazine(_combatId, weaponName);
+                    if (_combatants.AddMagazine(_combatId, weaponName))
+                        _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} добавляет магазин в запас для {weaponName}.");
                     break;
                 default: return;
             }
@@ -409,9 +517,20 @@ namespace OnlineIM
         private void PublishCombatState()
         {
             if (_combatants == null || !_combatants.TryGet(_combatId, out var state)) return;
+            if (state.IsDead && !_isDead.Value && _battleSession != null)
+                _battleSession.AddSessionLog($"{_battleSession.GetTokenLogName(this)} погибает.");
             _isDead.Value = state.IsDead;
             ApplyDeathMarker(state.IsDead);
             var snapshot = new CombatSnapshot { wounds = state.CurrentWounds, maximumWounds = state.MaximumWounds, criticalWoundsVersion = 1, criticalWounds = state.CriticalWounds, maximumCriticalWounds = state.MaximumCriticalWounds, armor = state.EffectiveArmor, baseArmor = state.BaseArmor, coverSettingsVersion = 1, coverValue = state.CoverValue, coverEnabled = state.CoverEnabled, additionalSuccesses = state.AdditionalSuccesses, warp = state.WarpCharges, maximumWarp = state.MaximumWarpCharges };
+            snapshot.fateVersion = 1;
+            snapshot.fatePoints = state.FatePoints;
+            snapshot.equippedWeaponVersion = 1;
+            snapshot.equippedWeapon = state.EquippedWeapon;
+            snapshot.reactionVersion = 1;
+            snapshot.reactions = state.Reactions;
+            snapshot.counterattacksVersion = 1;
+            snapshot.counterattacksRemaining = state.CounterattacksRemaining;
+            snapshot.maximumCounterattacks = state.MaximumCounterattacks;
             foreach (var pair in state.RangedWeaponAmmoByName)
                 snapshot.ammo.Add(new CombatAmmoSnapshot { name = pair.Key, current = pair.Value.CurrentMagazine, capacity = pair.Value.MagazineCapacity, reserve = pair.Value.ReserveAmmo });
             foreach (var pair in state.Conditions)
@@ -422,6 +541,7 @@ namespace OnlineIM
         public override void OnStartClient()
         {
             ApplyDeathMarker(_isDead.Value);
+            RefreshName();
             RefreshConditionIcons(Combat);
             transform.position = _position.Value;
             if (!string.IsNullOrWhiteSpace(_assetFileName.Value))
@@ -449,6 +569,8 @@ namespace OnlineIM
 
         private void OnMouseDrag()
         {
+            var selectingSession = FindFirstObjectByType<OnlineSessionState>();
+            if (selectingSession != null && (selectingSession.IsSelectingAttackTarget || selectingSession.IsDrawingMode)) return;
             var boardCamera = Camera.main;
             if (!IsClientInitialized || boardCamera == null || _pointerStartedOverUi || !CanControl)
                 return;
@@ -475,7 +597,31 @@ namespace OnlineIM
 
             var session = FindFirstObjectByType<OnlineSessionState>();
             if (session != null)
-                session.ShowTokenCard(this);
+            {
+                if (session.IsDrawingMode) return;
+                if (session.IsSelectingAttackTarget) session.SelectAttackTarget(this);
+                else session.ShowTokenCard(this);
+            }
+        }
+
+        private void OnMouseUp()
+        {
+            if (!IsClientInitialized || !_isDragging || !CanControl) return;
+            var boardCamera = Camera.main;
+            if (boardCamera == null) return;
+            var screenPosition = Input.mousePosition;
+            screenPosition.z = transform.position.z - boardCamera.transform.position.z;
+            var position = boardCamera.ScreenToWorldPoint(screenPosition) + _dragOffset;
+            position.z = transform.position.z;
+            FinishMoveServerRpc(position);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void FinishMoveServerRpc(Vector3 position, NetworkConnection sender = null)
+        {
+            if (sender == null || !sender.IsValid || (!sender.IsHost && Owner != sender)) return;
+            _position.Value = position;
+            _battleSession?.AddSessionLog($"{_battleSession.GetTokenLogName(this)} перемещается на карте.");
         }
 
         [ServerRpc(RequireOwnership = false)]
@@ -492,14 +638,26 @@ namespace OnlineIM
 
         private void HandleAssetChanged(string _, string next, bool __)
         {
+            RefreshName();
             if (!string.IsNullOrWhiteSpace(next))
                 RequestSpriteLoad(_assetDirectoryName.Value, next);
         }
 
         private void HandleAssetDirectoryChanged(string _, string next, bool __)
         {
+            RefreshName();
             if (!string.IsNullOrWhiteSpace(_assetFileName.Value))
                 RequestSpriteLoad(next, _assetFileName.Value);
+        }
+
+        private void RefreshName()
+        {
+            if (_nameText == null) return;
+            var name = string.IsNullOrWhiteSpace(_assetFileName.Value)
+                ? string.Empty : Path.GetFileNameWithoutExtension(_assetFileName.Value);
+            if (!string.IsNullOrEmpty(name) && _assetDirectoryName.Value == OnlineAssetCatalog.TokensNpcDirectory && _npcNumber.Value > 0)
+                name += $" {_npcNumber.Value}";
+            _nameText.text = name;
         }
 
         private void RequestSpriteLoad(string directoryName, string fileName)

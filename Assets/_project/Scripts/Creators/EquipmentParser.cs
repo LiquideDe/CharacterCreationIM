@@ -111,6 +111,7 @@ namespace CharacterCreation
                         checkSuccessBonuses = rangedWeaponData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(rangedWeaponData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         type = rangedWeaponData.type,
+                        damageCharacteristic = rangedWeaponData.damageCharacteristic,
                         specialization = rangedWeaponData.specialization,
                         damage = rangedWeaponData.damage,
                         range = rangedWeaponData.range,
@@ -127,6 +128,7 @@ namespace CharacterCreation
                         checkSuccessBonuses = meleeWeaponData.checkSuccessBonuses != null ? new List<EquipmentCheckBonus>(meleeWeaponData.checkSuccessBonuses) : null,
                         properties = new List<string>(list),
                         type = meleeWeaponData.type,
+                        damageCharacteristic = meleeWeaponData.damageCharacteristic,
                         specialization = meleeWeaponData.specialization,
                         damage = meleeWeaponData.damage
                     };  

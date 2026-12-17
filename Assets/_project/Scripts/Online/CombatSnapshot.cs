@@ -19,6 +19,15 @@ namespace OnlineIM
         public int additionalSuccesses;
         public int warp;
         public int maximumWarp;
+        public int fateVersion;
+        public int fatePoints;
+        public int equippedWeaponVersion;
+        public string equippedWeapon;
+        public int reactionVersion;
+        public int reactions;
+        public int counterattacksVersion;
+        public int counterattacksRemaining;
+        public int maximumCounterattacks;
         public List<CombatAmmoSnapshot> ammo = new();
         public List<ConditionEntry> conditions = new();
     }

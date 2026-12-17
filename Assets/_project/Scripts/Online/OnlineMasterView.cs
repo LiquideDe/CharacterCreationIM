@@ -14,6 +14,8 @@ namespace OnlineIM
         [SerializeField] private Button _chooseMap;
         [SerializeField] private Button _chooseArt;
         [SerializeField] private Toggle _toggleArt;
+        [SerializeField] private Toggle _toggleMasterRules;
+        [SerializeField] private GameObject _masterRuleContainer;
         [SerializeField] private Button _saveButton;
         [SerializeField] private Button _loadButton;
         [SerializeField] private GameObject _saveNameWindow;
@@ -61,6 +63,11 @@ namespace OnlineIM
             SubscribeAddTokenButton();
             SubscribeMapButton();
             SubscribeArtButton();
+            if (_toggleMasterRules != null && _masterRuleContainer != null)
+            {
+                _masterRuleContainer.SetActive(_toggleMasterRules.isOn);
+                _subscriptions.Add(_toggleMasterRules.OnValueChangedAsObservable().Subscribe(value => _masterRuleContainer.SetActive(value)));
+            }
             if (_saveButton != null && _loadButton != null && _saveNameWindow != null && _saveNameInput != null && _confirmSaveButton != null)
             {
                 _subscriptions.Add(_saveButton.OnClickAsObservable().Subscribe(_ => { _saveNameInput.SetTextWithoutNotify(string.Empty); _saveNameWindow.SetActive(true); }));

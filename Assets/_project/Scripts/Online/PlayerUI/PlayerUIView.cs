@@ -57,6 +57,7 @@ namespace OnlineIM
         [SerializeField] private PlayerUIInputD100View _inputD100View;
         [SerializeField] private PlayerUIInfoView _infoView;
         [SerializeField] private PlayerUIInputView _healthInputView;
+        [SerializeField] private PlayerUIInputView _healInputView;
 
         private static readonly string[] CharacteristicNames =
         {
@@ -66,6 +67,9 @@ namespace OnlineIM
         private System.IDisposable _combatSubscription;
         private System.IDisposable _removedSubscription;
         private PlayingToken _selectedToken;
+        private PlayingToken _rollToken;
+        private string _rollDescription;
+        private string _rollContext;
         private CompositeDisposable _listSubscriptions = new();
         private readonly List<GameObject> _generatedRows = new();
         private readonly List<GameObject> _conditionRows = new();
@@ -83,7 +87,11 @@ namespace OnlineIM
             _takeHeal.OnClickAsObservable().Subscribe(_ => OpenHealthInput(false)).AddTo(this);
             if (_deleteToken != null)
                 _deleteToken.OnClickAsObservable().Subscribe(_ => _selectedToken?.RequestRemoval()).AddTo(this);
-            _healthInputView.Submitted.Subscribe(SubmitHealthInput).AddTo(this);
+            if (_healthInputView != null)
+                _healthInputView.Submitted.Subscribe(SubmitHealthInput).AddTo(this);
+            if (_healInputView != null && _healInputView != _healthInputView)
+                _healInputView.Submitted.Subscribe(SubmitHealthInput).AddTo(this);
+            _inputD100View.ResultRolled.Subscribe(ReportRoll).AddTo(this);
             if (_armorInput != null)
                 _armorInput.onValueChanged.AsObservable().Subscribe(_ => SubmitCoverSettings()).AddTo(this);
             if (_armorToggle != null)
@@ -106,21 +114,29 @@ namespace OnlineIM
                 {
                     var value = _characteristicValues[characteristicIndex];
                     if (value.HasValue && _inputD100View != null)
-                        _inputD100View.Show(value.Value);
+                        ShowCheck(_selectedToken, $"делает проверку {CharacteristicNames[characteristicIndex]}", value.Value);
                 }).AddTo(this);
             }
         }
 
         private void OpenHealthInput(bool isDamage)
         {
-            if (_selectedToken != null && _selectedToken.CanControl && _selectedToken.Combat != null)
-                _healthInputView.Show(isDamage);
+            if (_selectedToken == null || !_selectedToken.CanControl || _selectedToken.Combat == null) return;
+            var inputView = isDamage ? _healthInputView : _healInputView;
+            if (inputView == null)
+            {
+                Debug.LogWarning($"[PlayerUIView] Окно {(isDamage ? "урона" : "лечения")} не назначено.", this);
+                return;
+            }
+            var otherView = isDamage ? _healInputView : _healthInputView;
+            if (otherView != null && otherView != inputView) otherView.Close();
+            inputView.Show(isDamage);
         }
 
         private void SubmitHealthInput(HealthInput input)
         {
             if (_selectedToken != null)
-                _selectedToken.RequestHealthChange(input.IsDamage, input.Amount, input.IgnoreArmor);
+                _selectedToken.RequestHealthChange(input.IsDamage, input.Amount, input.IgnoreArmor, input.Penetration);
         }
 
         private void SubmitCoverSettings()
@@ -172,6 +188,8 @@ namespace OnlineIM
             _takeDamage.interactable = _selectedToken != null && _selectedToken.CanControl;
             _takeHeal.interactable = _selectedToken != null && _selectedToken.CanControl;
             _wounds.text = $"{snapshot.wounds}/{snapshot.maximumWounds}";
+            if (snapshot.fateVersion > 0 && _playerFateAmount != null)
+                _playerFateAmount.text = snapshot.fatePoints.ToString();
             if (snapshot.criticalWoundsVersion > 0)
                 _crit_wounds.text = snapshot.criticalWounds.ToString();
             var baseArmor = snapshot.coverSettingsVersion > 0 ? snapshot.baseArmor : snapshot.armor;
@@ -324,10 +342,25 @@ namespace OnlineIM
             _listSubscriptions.Add(row.Clicked.Subscribe(_ =>
             {
                 if (value.HasValue)
-                    _inputD100View.Show(value.Value, bonusSuccesses: bonusSuccesses);
+                    ShowCheck(_selectedToken, $"делает проверку {name}", value.Value, bonusSuccesses: bonusSuccesses);
                 else
                     Debug.LogWarning($"[PlayerUIView] Cannot roll '{name}': skill value is unavailable.", this);
             }));
+        }
+
+        public void ShowCheck(PlayingToken token, string description, int target, int targetModifier = 0, int bonusSuccesses = 0, string contextId = null)
+        {
+            _rollToken = token;
+            _rollDescription = description;
+            _rollContext = contextId;
+            _inputD100View.Show(target, targetModifier, bonusSuccesses, contextId);
+        }
+
+        private void ReportRoll(CheckRollResult result)
+        {
+            if (_rollToken == null || result.ContextId != _rollContext) return;
+            _rollToken.RequestLogCheck(_rollDescription, result.Roll, result.EffectiveTarget, result.Passed, result.Degrees);
+            _rollToken = null;
         }
 
         public void ShowInfo(string message)

@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace OnlineIM
 {
-    public sealed class OnlineSessionState : NetworkBehaviour
+    public sealed partial class OnlineSessionState : NetworkBehaviour
     {
         private const int MaxPlayerTokens = 16;
         private const string EmptyAsset = "\u0001";
@@ -26,6 +26,9 @@ namespace OnlineIM
         private int _playlistIndex;
         private int _musicSequence;
         private readonly SyncVar<string> _battleSnapshot = new();
+        private readonly SyncVar<string> _sessionLogSnapshot = new();
+        private readonly SessionLogSnapshot _sessionLog = new();
+        private bool _nextLogAlternate;
         private readonly BattleSnapshot _serverBattle = new();
         private readonly Dictionary<int, BattleEntry> _battleTokens = new();
         private int _nextBattleOrder;
@@ -39,11 +42,14 @@ namespace OnlineIM
 
         private void Awake()
         {
+            InitializeVersus();
+            InitializeDrawing();
             _mapFileName.OnChange += (_, next, _) => ApplyMap(next);
             _artFileName.OnChange += (_, next, _) => ApplyArt(next);
             _artVisible.OnChange += (_, next, _) => ApplyArtVisibility(next);
             _musicFileName.OnChange += (_, next, _) => ApplyMusic(next);
             _battleSnapshot.OnChange += (_, next, asServer) => { if (!asServer) ApplyBattle(next); };
+            _sessionLogSnapshot.OnChange += (_, next, asServer) => { if (!asServer) ApplySessionLog(next); };
         }
 
         public override void OnStartServer()
@@ -76,6 +82,9 @@ namespace OnlineIM
 
         public override void OnStopServer()
         {
+            StopVersus();
+            _serverDrawing = new MapDrawingSnapshot();
+            _drawingSnapshot.Value = string.Empty;
             _masterSubscriptions.Dispose();
             _combatants.Dispose();
             _battleTokens.Clear();
@@ -87,6 +96,8 @@ namespace OnlineIM
             _playlistIndex = 0;
             _playerTokensByClientId.Clear();
             _playerNamesByClientId.Clear();
+            _sessionLog.entries.Clear();
+            _nextLogAlternate = false;
         }
 
         public override void OnStartClient()
@@ -106,8 +117,33 @@ namespace OnlineIM
             ApplyArtVisibility(_artVisible.Value);
             ApplyMusic(_musicFileName.Value);
             ApplyBattle(_battleSnapshot.Value);
+            ApplySessionLog(_sessionLogSnapshot.Value);
+            ApplyVersus(_versusSnapshot.Value);
+            ApplyDrawing(_drawingSnapshot.Value);
             SubmitLocalPlayerProfile();
             Debug.Log($"[OnlineSessionState.OnStartClient] Board initialized. IsMaster:{IsServerInitialized}.", this);
+        }
+
+        public void AddSessionLog(string message)
+        {
+            if (!IsServerInitialized || string.IsNullOrWhiteSpace(message)) return;
+            _sessionLog.entries.Add(new SessionLogEntry { message = message, alternate = _nextLogAlternate });
+            _nextLogAlternate = !_nextLogAlternate;
+            if (_sessionLog.entries.Count > 10) _sessionLog.entries.RemoveAt(0);
+            _sessionLogSnapshot.Value = JsonUtility.ToJson(_sessionLog);
+            if (IsClientInitialized) _mapView?.ShowSessionLog(_sessionLog);
+        }
+
+        public string GetTokenLogName(PlayingToken token)
+        {
+            if (token != null && _battleTokens.TryGetValue(token.ObjectId, out var entry)) return entry.name;
+            return token != null ? Path.GetFileNameWithoutExtension(token.AssetFileName) : "Токен";
+        }
+
+        private void ApplySessionLog(string json)
+        {
+            if (_mapView != null)
+                _mapView.ShowSessionLog(string.IsNullOrEmpty(json) ? new SessionLogSnapshot() : JsonUtility.FromJson<SessionLogSnapshot>(json));
         }
 
         public void ShowTokenCard(PlayingToken token)
@@ -168,6 +204,7 @@ namespace OnlineIM
                 _playlist[swapIndex] = track;
             }
             _playlistIndex = 0;
+            AddSessionLog($"Мастер выбрал музыкальный плейлист: {folderName}.");
             PlayNextTrack();
         }
 
@@ -181,7 +218,9 @@ namespace OnlineIM
 
         private void SelectMap(string fileName)
         {
+            if (_mapFileName.Value != fileName) ResetDrawingForMap(fileName);
             _mapFileName.Value = fileName;
+            AddSessionLog($"Мастер выбрал карту: {Path.GetFileNameWithoutExtension(fileName)}.");
             Debug.Log($"[OnlineSessionState.SelectMap] Selected '{fileName}'.", this);
         }
 
@@ -223,7 +262,10 @@ namespace OnlineIM
                 if (!_saveStorage.TryAdd(save))
                     Debug.LogWarning($"[OnlineSessionState] Save '{saveName}' already exists or has an invalid name.", this);
                 else
+                {
                     Debug.Log($"[OnlineSessionState] Saved '{saveName}' ({save.tokens.Count} tokens).", this);
+                    AddSessionLog($"Мастер сохранил сессию: {saveName}.");
+                }
             }
             catch (System.Exception exception)
             {
@@ -246,6 +288,7 @@ namespace OnlineIM
                     return;
                 }
 
+                if (_serverVersus != null) { _serverVersus = null; PublishVersus(); }
                 _serverBattle.active = false;
                 foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
                     if (token.IsServerInitialized) ServerManager.Despawn(token.NetworkObject);
@@ -272,7 +315,9 @@ namespace OnlineIM
                     if (owner != null && _playerTokensByClientId.TryGetValue(owner.ClientId, out var playerTokens)) playerTokens.Add(token);
                 }
 
+                var previousDrawingMap = _mapFileName.Value;
                 _mapFileName.Value = string.IsNullOrEmpty(save.map) || save.map == EmptyAsset ? EmptyAsset : save.map;
+                if (previousDrawingMap != _mapFileName.Value) ResetDrawingForMap(_mapFileName.Value);
                 _artFileName.Value = string.IsNullOrEmpty(save.art) || save.art == EmptyAsset ? EmptyAsset : save.art;
                 ApplyMap(_mapFileName.Value);
                 ApplyArt(_artFileName.Value);
@@ -292,6 +337,7 @@ namespace OnlineIM
                         _serverBattle.activeTokenId = _serverBattle.entries[0].tokenId;
                 }
                 PublishBattle();
+                AddSessionLog($"Мастер загрузил сессию: {saveName}.");
                 Debug.Log($"[OnlineSessionState] Loaded '{saveName}' ({restored.Count} tokens).", this);
             }
             catch (System.Exception exception)
@@ -325,13 +371,16 @@ namespace OnlineIM
         private void SelectArt(string fileName)
         {
             _artFileName.Value = fileName;
+            AddSessionLog($"Мастер выбрал арт: {Path.GetFileNameWithoutExtension(fileName)}.");
             Debug.Log($"[OnlineSessionState.SelectArt] Selected '{fileName}'.", this);
         }
 
         private void SetArtVisibility(bool visible)
         {
+            var changed = _artVisible.Value != visible;
             _artVisible.Value = visible;
             ApplyArtVisibility(visible);
+            if (changed) AddSessionLog(visible ? "Мастер показал арт." : "Мастер скрыл арт.");
         }
 
         private void ApplyArtVisibility(bool visible)
@@ -478,7 +527,16 @@ namespace OnlineIM
             }
             if (state != null)
             {
-                token.BindAttackData(characteristics, skills, specializations, equipment, powers);
+                token.BindAttackData(characteristics, skills, specializations, equipment, powers,
+                    asset.DirectoryName == OnlineAssetCatalog.TokensNpcDirectory && _npcCatalog.TryGetByTokenFileName(asset.FileName, out var attackNpc)
+                        ? attackNpc.Talents : _characterCatalog.TryGetByTokenFileName(asset.FileName, out var attackCharacter) ? attackCharacter.Talents : null);
+                if (equipment != null)
+                    foreach (var item in equipment)
+                        if (item is CharacterCreation.MeleeWeaponData weapon)
+                        {
+                            state.SetEquippedWeapon(weapon.name);
+                            break;
+                        }
                 if (equipment != null)
                     foreach (var item in equipment)
                         if (item is CharacterCreation.RangedWeaponData ranged && !string.IsNullOrWhiteSpace(ranged.name) && !state.RangedWeaponAmmoByName.ContainsKey(ranged.name))
@@ -500,6 +558,7 @@ namespace OnlineIM
             }
             _battleTokens[token.ObjectId] = battleEntry;
             token.RegisterBattleSession(this);
+            if (saved == null) AddSessionLog($"На карту добавлен токен {displayName}.");
             if (_serverBattle.active)
             {
                 _serverBattle.entries.Add(battleEntry);
@@ -540,15 +599,22 @@ namespace OnlineIM
 
         private void SetBattle(bool active)
         {
+            AddSessionLog(active ? "Мастер начал бой." : "Мастер завершил бой.");
             _serverBattle.active = active;
             _serverBattle.entries.Clear();
             _serverBattle.activeTokenId = -1;
             if (active)
             {
+                foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
+                    if (token.IsServerInitialized) token.RestoreTurnResources();
                 _serverBattle.entries.AddRange(_battleTokens.Values);
                 SortBattle();
                 if (_serverBattle.entries.Count > 0) _serverBattle.activeTokenId = _serverBattle.entries[0].tokenId;
-                if (_serverBattle.entries.Count > 0) ApplyCurrentTurnConditions();
+                if (_serverBattle.entries.Count > 0)
+                {
+                    AddSessionLog($"Ход: {_serverBattle.entries[0].name}.");
+                    ApplyCurrentTurnConditions();
+                }
             }
             PublishBattle();
         }
@@ -559,6 +625,7 @@ namespace OnlineIM
             ApplyEndOfCurrentTurnConditions();
             var index = _serverBattle.entries.FindIndex(entry => entry.tokenId == _serverBattle.activeTokenId);
             _serverBattle.activeTokenId = _serverBattle.entries[(index + 1) % _serverBattle.entries.Count].tokenId;
+            AddSessionLog($"Ход: {_serverBattle.entries[(index + 1) % _serverBattle.entries.Count].name}.");
             ApplyCurrentTurnConditions();
             PublishBattle();
         }
@@ -577,12 +644,18 @@ namespace OnlineIM
         {
             if (!_serverBattle.active || (change.Delta != 1 && change.Delta != -1) || !_battleTokens.TryGetValue(change.TokenId, out var entry)) return;
             entry.initiative = (int)System.Math.Clamp((long)entry.initiative + change.Delta, int.MinValue, int.MaxValue);
+            AddSessionLog($"{entry.name}: инициатива изменена до {entry.initiative}.");
             SortBattle();
             PublishBattle();
         }
 
         public void RemoveBattleToken(int tokenId)
         {
+            if (_serverVersus != null && (_serverVersus.attacker.tokenId == tokenId || _serverVersus.defender.tokenId == tokenId))
+            {
+                _serverVersus = null;
+                PublishVersus();
+            }
             if (!_battleTokens.Remove(tokenId)) return;
             var index = _serverBattle.entries.FindIndex(entry => entry.tokenId == tokenId);
             if (index < 0) return;
@@ -601,6 +674,8 @@ namespace OnlineIM
             foreach (var token in FindObjectsByType<PlayingToken>(FindObjectsSortMode.None))
                 if (token.IsServerInitialized && token.ObjectId == _serverBattle.activeTokenId)
                 {
+                    token.RestoreTurnResources();
+                    if (_serverVersus != null && _serverVersus.defender.tokenId == token.ObjectId) PublishVersus();
                     token.ApplyStartOfTurnConditions();
                     return;
                 }
@@ -609,7 +684,9 @@ namespace OnlineIM
         public void UnregisterToken(PlayingToken token)
         {
             if (token == null) return;
+            var tokenName = GetTokenLogName(token);
             RemoveBattleToken(token.ObjectId);
+            AddSessionLog($"Токен {tokenName} убран с карты.");
             foreach (var tokens in _playerTokensByClientId.Values)
                 tokens.Remove(token);
         }

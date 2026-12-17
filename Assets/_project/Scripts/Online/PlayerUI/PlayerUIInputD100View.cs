@@ -122,7 +122,7 @@ namespace OnlineIM
             _inputField.gameObject.SetActive(false);
             _buttonRandom.gameObject.SetActive(false);
             _text.gameObject.SetActive(true);
-            _resultRolled.OnNext(new CheckRollResult(_contextId, finalValue, rollModifier, _bonusSuccesses));
+            _resultRolled.OnNext(new CheckRollResult(_contextId, finalValue, rollModifier, _bonusSuccesses, effectiveTarget, passed, degrees));
         }
 
         private void Close() => gameObject.SetActive(false);
@@ -140,12 +140,18 @@ namespace OnlineIM
         public int Roll { get; }
         public int TargetModifier { get; }
         public int BonusSuccesses { get; }
-        public CheckRollResult(string contextId, int roll, int targetModifier, int bonusSuccesses)
+        public long EffectiveTarget { get; }
+        public bool Passed { get; }
+        public long Degrees { get; }
+        public CheckRollResult(string contextId, int roll, int targetModifier, int bonusSuccesses, long effectiveTarget, bool passed, long degrees)
         {
             ContextId = contextId;
             Roll = roll;
             TargetModifier = targetModifier;
             BonusSuccesses = bonusSuccesses;
+            EffectiveTarget = effectiveTarget;
+            Passed = passed;
+            Degrees = degrees;
         }
     }
 }

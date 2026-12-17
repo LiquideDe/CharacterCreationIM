@@ -7,6 +7,7 @@ using CharacterCreation;
 using R3;
 using System.IO;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace OnlineIM
 {
@@ -46,12 +47,19 @@ namespace OnlineIM
         private PlayerUIView _ownerView;
         private string _pendingAttackId;
         private string _pendingPsychicRoll;
+        private string _pendingAttackDescription;
         private int _index;
         private readonly Dictionary<string, string> _catalogDamage = new(StringComparer.Ordinal);
         private bool _catalogLoaded;
+        private readonly List<PlayerUIWeaponPropertyView> _propertyRows = new();
+        private readonly Dictionary<string, string> _propertyDescriptions = new(StringComparer.OrdinalIgnoreCase);
+        private MeleeWeaponData _displayedWeapon;
+        private bool _propertyCatalogLoaded;
 
         private void Awake()
         {
+            if (_weaponPropertyViewPrefab != null && _weaponPropertyViewPrefab.gameObject.scene.IsValid())
+                _weaponPropertyViewPrefab.gameObject.SetActive(false);
             _nextWeapon.OnClickAsObservable().Subscribe(_ => Next()).AddTo(this);
             _attackButton.OnClickAsObservable().Subscribe(_ => RequestAttack()).AddTo(this);
             _minusWarpWounds.OnClickAsObservable().Subscribe(_ => _token?.RequestWarpChange(-1)).AddTo(this);
@@ -67,6 +75,8 @@ namespace OnlineIM
             _attackSubscription?.Dispose();
             _rollSubscription?.Dispose();
             _token = token;
+            _displayedWeapon = null;
+            ClearWeaponProperties();
             _rollView = rollView;
             _ownerView = ownerView;
             _pendingAttackId = null;
@@ -80,7 +90,20 @@ namespace OnlineIM
                 foreach (var power in powers)
                     if (power != null) _powers.Add(power);
             _index = 0;
-            _subscription = token.CombatChanged.Subscribe(_ => Refresh());
+            if (token.Combat is { equippedWeaponVersion: > 0 } combat && !string.IsNullOrEmpty(combat.equippedWeapon))
+            {
+                var equippedIndex = _weapons.FindIndex(weapon => weapon.name == combat.equippedWeapon);
+                if (equippedIndex >= 0) _index = equippedIndex;
+            }
+            _subscription = token.CombatChanged.Subscribe(snapshot =>
+            {
+                if (snapshot != null && snapshot.equippedWeaponVersion > 0 && !string.IsNullOrEmpty(snapshot.equippedWeapon))
+                {
+                    var equippedIndex = _weapons.FindIndex(weapon => weapon.name == snapshot.equippedWeapon);
+                    if (equippedIndex >= 0) _index = equippedIndex;
+                }
+                Refresh();
+            });
             _attackSubscription = token.AttackConfirmed.Subscribe(HandleAttackConfirmation);
             if (_rollView != null) _rollSubscription = _rollView.ResultRolled.Subscribe(HandleRollResult);
             Refresh();
@@ -94,6 +117,17 @@ namespace OnlineIM
             var isPsychic = weapon == null && powerIndex >= 0 && powerIndex < _powers.Count;
             if (weapon == null && !isPsychic) return;
             var fireMode = weapon is RangedWeaponData ? (_autoFire.isOn ? 2 : _semiAutoFire.isOn ? 1 : 0) : 0;
+            if (weapon != null)
+            {
+                var session = FindFirstObjectByType<OnlineSessionState>();
+                if (session != null) session.BeginAttackSelection(_token, weapon.name, fireMode);
+                else _ownerView?.ShowInfo("Сетевая сессия не найдена.");
+                return;
+            }
+            var mode = weapon is RangedWeaponData ? (fireMode == 2 ? ". Длинная очередь" : fireMode == 1 ? ". Короткая очередь" : ". Одиночный выстрел") : string.Empty;
+            var checkName = isPsychic ? "Психическое мастерство" : weapon.specialization?.specialization;
+            if (string.IsNullOrWhiteSpace(checkName) && weapon != null) checkName = weapon.specialization?.skill;
+            _pendingAttackDescription = $"использует {(isPsychic ? _powers[powerIndex].name : weapon.name)}{mode}. Делает проверку {checkName}";
             _pendingAttackId = Guid.NewGuid().ToString("N");
             _attackButton.interactable = false;
             _token.RequestAttack(_pendingAttackId, isPsychic ? _powers[powerIndex].name : weapon.name, isPsychic, fireMode);
@@ -111,7 +145,7 @@ namespace OnlineIM
                 return;
             }
             _pendingPsychicRoll = confirmation.IsPsychic ? confirmation.ActionId : null;
-            _rollView.Show(confirmation.Target, confirmation.TargetModifier, confirmation.BonusSuccesses, confirmation.ActionId);
+            _ownerView.ShowCheck(_token, _pendingAttackDescription, confirmation.Target, confirmation.TargetModifier, confirmation.BonusSuccesses, confirmation.ActionId);
         }
 
         private void HandleRollResult(CheckRollResult result)
@@ -128,6 +162,7 @@ namespace OnlineIM
         {
             var count = _weapons.Count + _powers.Count;
             if (count > 0) _index = (_index + 1) % count;
+            _token?.RequestEquippedWeapon(CurrentWeapon?.name);
             Refresh();
         }
 
@@ -136,6 +171,7 @@ namespace OnlineIM
             if (_token == null) return;
             var snapshot = _token.Combat;
             var weapon = CurrentWeapon;
+            RefreshWeaponProperties(weapon);
             var isPsy = weapon == null && _index - _weapons.Count < _powers.Count;
             _attackButton.interactable = _token.CanControl && snapshot != null && _pendingAttackId == null && (weapon != null || isPsy);
             UpdateFireModes(weapon as RangedWeaponData);
@@ -172,6 +208,71 @@ namespace OnlineIM
                 _singleFire.isOn = true;
                 _semiAutoFire.SetIsOnWithoutNotify(false);
                 _autoFire.SetIsOnWithoutNotify(false);
+            }
+        }
+
+        private void RefreshWeaponProperties(MeleeWeaponData weapon)
+        {
+            if (ReferenceEquals(_displayedWeapon, weapon)) return;
+            _displayedWeapon = weapon;
+            ClearWeaponProperties();
+            if (weapon?.properties == null || _propertyContent == null || _weaponPropertyViewPrefab == null) return;
+
+            LoadPropertyDescriptions();
+            foreach (var property in weapon.properties)
+            {
+                if (string.IsNullOrWhiteSpace(property)) continue;
+                var name = property.Trim();
+                var parameterIndex = name.IndexOf('(');
+                var lookupName = parameterIndex >= 0 ? name.Substring(0, parameterIndex).Trim() : name;
+                _propertyDescriptions.TryGetValue(lookupName, out var description);
+                var row = Instantiate(_weaponPropertyViewPrefab, _propertyContent);
+                row.Setup(name, description, _ownerView);
+                row.gameObject.SetActive(true);
+                _propertyRows.Add(row);
+            }
+
+            // Сначала вычисляем ширину строк по тексту, затем раскладываем их в контейнере.
+            foreach (var row in _propertyRows)
+                if (row.transform is RectTransform rowRect)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(rowRect);
+            if (_propertyContent is RectTransform contentRect)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
+        }
+
+        private void ClearWeaponProperties()
+        {
+            foreach (var row in _propertyRows)
+                if (row != null)
+                {
+                    row.gameObject.SetActive(false);
+                    Destroy(row.gameObject);
+                }
+            _propertyRows.Clear();
+        }
+
+        private void LoadPropertyDescriptions()
+        {
+            if (_propertyCatalogLoaded) return;
+            _propertyCatalogLoaded = true;
+            foreach (var fileName in new[] { "Свойства.json", "Качество.json" })
+            {
+                var path = Path.Combine(Application.streamingAssetsPath, "Арсенал", fileName);
+                try
+                {
+                    var entries = JObject.Parse(File.ReadAllText(path))["data"] as JArray;
+                    if (entries == null) continue;
+                    foreach (var entry in entries)
+                    {
+                        var name = (string)entry["name"];
+                        if (!string.IsNullOrWhiteSpace(name))
+                            _propertyDescriptions[name.Trim()] = (string)entry["description"];
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[PlayerUIWeaponView] Cannot load weapon properties from {fileName}: {exception.Message}", this);
+                }
             }
         }
 
