@@ -19,7 +19,7 @@ namespace OnlineIM
             Characteristic characteristic = null;
             if (characteristics != null)
                 foreach (var item in characteristics)
-                    if (item != null && string.Equals(item.Name, characteristicName, StringComparison.OrdinalIgnoreCase)) { characteristic = item; break; }
+                    if (item != null && CharacteristicNamesMatch(item.Name, characteristicName)) { characteristic = item; break; }
             if (characteristic == null) return false;
             target = characteristic.Level + (skill?.level ?? 0) * 5;
             if (specializations != null && !string.IsNullOrEmpty(specializationName))
@@ -27,6 +27,13 @@ namespace OnlineIM
                     if (item != null && string.Equals(item.name, specializationName, StringComparison.OrdinalIgnoreCase) &&
                         string.Equals(item.skill, skillName, StringComparison.OrdinalIgnoreCase)) { target += item.level * 5; break; }
             return true;
+        }
+
+        public static bool CharacteristicNamesMatch(string first, string second)
+        {
+            if (string.Equals(first, second, StringComparison.OrdinalIgnoreCase)) return true;
+            return (string.Equals(first, "Товарищество", StringComparison.OrdinalIgnoreCase) && string.Equals(second, "Общительность", StringComparison.OrdinalIgnoreCase)) ||
+                   (string.Equals(first, "Общительность", StringComparison.OrdinalIgnoreCase) && string.Equals(second, "Товарищество", StringComparison.OrdinalIgnoreCase));
         }
 
         public static int BurstLevel(RangedWeaponData weapon, string propertyName)

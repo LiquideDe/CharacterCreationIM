@@ -62,7 +62,7 @@ namespace OnlineIM
         private static readonly string[] CharacteristicNames =
         {
             "Ближний бой", "Дальний бой", "Сила", "Выносливость", "Ловкость",
-            "Интеллект", "Восприятие", "Сила воли", "Общительность"
+            "Интеллект", "Восприятие", "Сила воли", "Товарищество"
         };
         private System.IDisposable _combatSubscription;
         private System.IDisposable _removedSubscription;
@@ -302,7 +302,7 @@ namespace OnlineIM
                 foreach (var skill in skills)
                 {
                     if (skill == null) continue;
-                    var characteristic = characteristics?.Find(item => item != null && item.Name == skill.characteristic);
+                    var characteristic = characteristics?.Find(item => item != null && AttackCheckRules.CharacteristicNamesMatch(item.Name, skill.characteristic));
                     AddSkillRow(skill.name, characteristic == null ? null : (int?)(characteristic.Level + skill.level * 5), EquipmentCheckBonusResolver.GetSuccessBonus(equipment, skill.name, null));
                     if (specializations != null)
                         foreach (var specialization in specializations)
@@ -376,7 +376,7 @@ namespace OnlineIM
             _portraitCharacter.sprite = portrait;
             for (var i = 0; i < CharacteristicNames.Length; i++)
             {
-                var characteristic = characteristics?.Find(item => item != null && item.Name == CharacteristicNames[i]);
+                var characteristic = characteristics?.Find(item => item != null && AttackCheckRules.CharacteristicNamesMatch(item.Name, CharacteristicNames[i]));
                 _characteristicValues[i] = characteristic?.Level;
                 var value = characteristic?.Level ?? 0;
                 if (_characteristicButtons != null && i < _characteristicButtons.Length && _characteristicButtons[i] != null)
@@ -398,7 +398,7 @@ namespace OnlineIM
         {
             if (characteristics != null)
                 foreach (var characteristic in characteristics)
-                    if (characteristic != null && characteristic.Name == name)
+                    if (characteristic != null && AttackCheckRules.CharacteristicNamesMatch(characteristic.Name, name))
                         return characteristic.Level;
             return 0;
         }

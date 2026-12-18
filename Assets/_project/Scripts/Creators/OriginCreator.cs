@@ -14,7 +14,8 @@ namespace CharacterCreation
         private readonly List<OriginData> _origins = new();
         private Dictionary<string, OriginData> _originByName = new();
         public IReadOnlyList<OriginData> Backgrounds => _origins;
-        public OriginData OriginByName(string name) => _originByName[name];
+        public OriginData OriginByName(string name) => _originByName[
+            string.Equals(name, "Схола прогенум", StringComparison.OrdinalIgnoreCase) ? "Схола Прогениум" : name];
         private OriginData[] _rollToOrigin = new OriginData[101];
 
         public async UniTask LoadAsync(CancellationToken cancellationToken = default)

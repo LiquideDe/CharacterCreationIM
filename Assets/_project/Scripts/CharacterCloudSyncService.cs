@@ -6,13 +6,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using R3;
 using UnityEngine;
 using UnityEngine.Networking;
 
 namespace CharacterCreation
 {
     /// <summary>Синхронизация только пользовательской папки персонажей с папкой приложения на Диске.</summary>
-    internal sealed class CharacterCloudSyncService
+    internal sealed class CharacterCloudSyncService : IDisposable
     {
         private const string ApiRoot = "https://cloud-api.yandex.net/v1/disk/resources";
         private const int PageSize = 100;
@@ -28,23 +29,35 @@ namespace CharacterCreation
         private int _uploaded;
         private int _downloaded;
         private int _conflicts;
+        private readonly Subject<string> _progress = new();
+        private int _currentFile;
+        private int _totalFiles;
+
+        public Observable<string> Progress => _progress;
 
         public CharacterCloudSyncService(CancellationToken cancellation) => _cancellation = cancellation;
 
         public async Task<string> Synchronize()
         {
+            _progress.OnNext("Подготовка синхронизации…");
             ReadConfiguration();
             Directory.CreateDirectory(_localRoot);
             Directory.CreateDirectory(_stateRoot);
             _manifest = LoadManifest();
+            _progress.OnNext("Подключение к Яндекс Диску…");
             await EnsureRemoteDirectory(_remoteRoot);
+            _progress.OnNext("Получение списка файлов на Диске…");
             await ReadRemoteDirectory(_remoteRoot, string.Empty);
+            _progress.OnNext("Поиск локальных персонажей…");
             ReadLocalDirectory(_localRoot, string.Empty);
             var paths = new HashSet<string>(_remote.Keys, StringComparer.OrdinalIgnoreCase);
             paths.UnionWith(_local.Keys);
+            _totalFiles = paths.Count;
             foreach (var path in paths)
             {
                 _cancellation.ThrowIfCancellationRequested();
+                _currentFile++;
+                ReportFile("Проверка", path);
                 _local.TryGetValue(path, out var localPath);
                 _remote.TryGetValue(path, out var remoteFile);
                 await SynchronizeFile(path, localPath, remoteFile);
@@ -153,6 +166,7 @@ namespace CharacterCreation
             var baseline = _manifest.entries.Find(entry => string.Equals(entry.path, relative, StringComparison.OrdinalIgnoreCase));
             if (remote == null && localPath != null)
             {
+                ReportFile("Загрузка на Диск", relative);
                 var remotePath = RemotePath(relative);
                 await EnsureRemoteDirectory(RemoteParent(remotePath));
                 await Upload(localPath, remotePath, false, localHash);
@@ -162,6 +176,7 @@ namespace CharacterCreation
             }
             if (remote != null && localPath == null)
             {
+                ReportFile("Скачивание с Диска", relative);
                 if (await Download(relative, remote, null, false)) { SaveBaseline(relative, remote.Hash); _downloaded++; }
                 return;
             }
@@ -169,11 +184,13 @@ namespace CharacterCreation
             if (EqualHash(localHash, remote.Hash)) { SaveBaseline(relative, remote.Hash); return; }
             if (baseline == null || ( !EqualHash(localHash, baseline.hash) && !EqualHash(remote.Hash, baseline.hash)))
             {
+                ReportFile("Сохранение конфликтующей версии", relative);
                 await Download(relative, remote, localHash, true);
                 return;
             }
             if (EqualHash(localHash, baseline.hash))
             {
+                ReportFile("Скачивание с Диска", relative);
                 if (await Download(relative, remote, localHash, false)) { SaveBaseline(relative, remote.Hash); _downloaded++; }
                 return;
             }
@@ -181,9 +198,14 @@ namespace CharacterCreation
             if (!EqualHash(currentRemoteHash, remote.Hash))
             {
                 if (string.IsNullOrEmpty(currentRemoteHash)) _conflicts++;
-                else await Download(relative, new RemoteFile { Path = remote.Path, Hash = currentRemoteHash }, localHash, true);
+                else
+                {
+                    ReportFile("Сохранение конфликтующей версии", relative);
+                    await Download(relative, new RemoteFile { Path = remote.Path, Hash = currentRemoteHash }, localHash, true);
+                }
                 return;
             }
+            ReportFile("Загрузка на Диск", relative);
             await Upload(localPath, remote.Path, true, localHash);
             SaveBaseline(relative, localHash);
             _uploaded++;
@@ -352,6 +374,10 @@ namespace CharacterCreation
                 return new InvalidOperationException($"Не удалось {action}: время ожидания соединения истекло.");
             return new InvalidOperationException($"Не удалось {action}: ошибка сети или HTTP {request.responseCode}.");
         }
+
+        private void ReportFile(string operation, string path) => _progress.OnNext($"{operation} ({_currentFile}/{_totalFiles}): {path}");
+
+        public void Dispose() => _progress.Dispose();
 
         private sealed class CloudConfig { public bool enabled; public string oauthToken; public string remoteFolder; }
         private sealed class RemoteFile { public string Path; public string Hash; }

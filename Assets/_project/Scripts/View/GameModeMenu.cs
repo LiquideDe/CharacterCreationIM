@@ -21,6 +21,8 @@ namespace CharacterCreation
         [SerializeField] private Button exitButton;
         [SerializeField] private Button synchronizeCharactersButton;
         [SerializeField] private TMP_Text synchronizationStatus;
+        [SerializeField] private GameObject synchronizationPanel;
+        [SerializeField] private TMP_Text synchronizationProgress;
 
         [Header("Scenes")]
         [SerializeField] private string characterEditorSceneName = "GameScene";
@@ -32,6 +34,7 @@ namespace CharacterCreation
 
         private void Awake()
         {
+            if (synchronizationPanel != null) synchronizationPanel.SetActive(false);
             SubscribeButton(characterEditorButton, OpenCharacterEditor, nameof(characterEditorButton));
             SubscribeButton(onlineButton, OpenOnline, nameof(onlineButton));
             SubscribeButton(exitButton, ExitApplication, nameof(exitButton));
@@ -51,10 +54,13 @@ namespace CharacterCreation
             if (_syncInProgress) return;
             _syncInProgress = true;
             if (synchronizeCharactersButton != null) synchronizeCharactersButton.interactable = false;
+            if (synchronizationProgress != null) synchronizationProgress.text = "Подождите…";
+            if (synchronizationPanel != null) synchronizationPanel.SetActive(true);
             SetSyncStatus("Синхронизация персонажей…");
             try
             {
-                var service = new CharacterCloudSyncService(_syncCancellation.Token);
+                using var service = new CharacterCloudSyncService(_syncCancellation.Token);
+                using var progress = service.Progress.Subscribe(ShowSyncProgress);
                 SetSyncStatus(await service.Synchronize());
             }
             catch (OperationCanceledException) { }
@@ -66,7 +72,14 @@ namespace CharacterCreation
             {
                 _syncInProgress = false;
                 if (this != null && synchronizeCharactersButton != null) synchronizeCharactersButton.interactable = true;
+                if (this != null && synchronizationPanel != null) synchronizationPanel.SetActive(false);
             }
+        }
+
+        private void ShowSyncProgress(string message)
+        {
+            if (this != null && synchronizationProgress != null)
+                synchronizationProgress.text = $"Подождите…\n{message}";
         }
 
         private void SetSyncStatus(string message)

@@ -178,6 +178,23 @@ namespace OnlineIM
 
         public void SelectVersusDefense(string id, int defense) => SelectVersusDefenseServerRpc(id, defense);
 
+        public void SetVersusDamageBonus(string id, bool isAttacker, int bonus)
+        {
+            if (IsClientInitialized && bonus >= 0 && bonus <= 10)
+                SetVersusDamageBonusServerRpc(id, isAttacker, bonus);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void SetVersusDamageBonusServerRpc(string id, bool isAttacker, int bonus, NetworkConnection sender = null)
+        {
+            if (_serverVersus == null || _serverVersus.id != id || bonus < 0 || bonus > 10) return;
+            var side = isAttacker ? _serverVersus.attacker : _serverVersus.defender;
+            var token = FindVersusToken(side.tokenId);
+            if (token == null || !token.CanBeControlledBy(sender)) return;
+            side.damageBonus = bonus;
+            PublishVersus();
+        }
+
         [ServerRpc(RequireOwnership = false)]
         private void SelectVersusDefenseServerRpc(string id, int defense, NetworkConnection sender = null)
         {
@@ -359,7 +376,8 @@ namespace OnlineIM
             }
             var burstBonus = versus.ranged && versus.fireMode == 2 && source == attacker && weapon is RangedWeaponData rangedWeapon
                 ? AttackCheckRules.BurstLevel(rangedWeapon, "Длинная очередь") : 0;
-            var totalDamage = (int)Math.Min(int.MaxValue, (long)Math.Max(0, weapon.damage) + characteristicBonus + bonus + burstBonus);
+            var damageBonus = source == attacker ? versus.attacker.damageBonus : versus.defender.damageBonus;
+            var totalDamage = (int)Math.Min(int.MaxValue, (long)Math.Max(0, weapon.damage) + characteristicBonus + bonus + burstBonus + damageBonus);
             var penetration = AttackCheckRules.WeaponPropertyLevel(weapon, "Бронебойное");
             var useCover = weapon is RangedWeaponData && AttackCheckRules.WeaponPropertyLevel(weapon, "Огнемет") == 0;
             var state = recipient.ServerCombatState;
@@ -367,7 +385,8 @@ namespace OnlineIM
             finalDamage = VersusRules.DamageAfterArmor(totalDamage, state.BaseArmor, state.CoverArmor, useCover, penetration);
             var armor = (int)Math.Min(int.MaxValue, (long)state.BaseArmor + (useCover ? state.CoverArmor : 0));
             var burstDescription = burstBonus > 0 ? $" + {burstBonus} (длинная очередь)" : string.Empty;
-            versus.result = $"{attackDescription}{defenseDescription}. {GetTokenLogName(source)} использует {weapon.name}: урон {weapon.damage} + {characteristicBonus} + {bonus}{burstDescription} = {totalDamage}; броня {armor}, бронепробитие {penetration}. {GetTokenLogName(recipient)} получает {finalDamage} урона.";
+            var damageBonusDescription = damageBonus > 0 ? $" + {damageBonus} (бонус урона)" : string.Empty;
+            versus.result = $"{attackDescription}{defenseDescription}. {GetTokenLogName(source)} использует {weapon.name}: урон {weapon.damage} + {characteristicBonus} + {bonus}{burstDescription}{damageBonusDescription} = {totalDamage}; броня {armor}, бронепробитие {penetration}. {GetTokenLogName(recipient)} получает {finalDamage} урона.";
         }
     }
 }

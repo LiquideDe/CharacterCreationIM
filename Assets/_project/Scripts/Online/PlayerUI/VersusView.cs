@@ -17,6 +17,7 @@ namespace OnlineIM
     [SerializeField] private TMP_Dropdown _advantageDropdownAttacker;
     [SerializeField] private TMP_Dropdown _rollModifierDropdownAttacker;
     [SerializeField] private TMP_Dropdown _successModifierDropdownAttacker;
+    [SerializeField] private TMP_Dropdown _damageModifierDropdownAttacker;
     [SerializeField] private Button _buttonRandomAttacker;
     [SerializeField] private TextMeshProUGUI _textNameAttacker;
     [SerializeField] private TextMeshProUGUI _textNameAttacker1;
@@ -29,6 +30,7 @@ namespace OnlineIM
     [SerializeField] private TMP_Dropdown _advantageDropdownDefender;
     [SerializeField] private TMP_Dropdown _rollModifierDropdownDefender;
     [SerializeField] private TMP_Dropdown _successModifierDropdownDefender;
+    [SerializeField] private TMP_Dropdown _damageModifierDropdownDefender;
     [SerializeField] private Button _buttonRandomDefender;
     [SerializeField] private TextMeshProUGUI _textNameDefender;
     [SerializeField] private TextMeshProUGUI _textNameDefender1;
@@ -54,6 +56,8 @@ namespace OnlineIM
     {
         ConfigureDropdowns(_advantageDropdownAttacker, _rollModifierDropdownAttacker, _successModifierDropdownAttacker);
         ConfigureDropdowns(_advantageDropdownDefender, _rollModifierDropdownDefender, _successModifierDropdownDefender);
+        ConfigureDamageDropdown(_damageModifierDropdownAttacker, true);
+        ConfigureDamageDropdown(_damageModifierDropdownDefender, false);
         _buttonClose.OnClickAsObservable().Subscribe(_ => _session?.CloseVersus(_versus?.id, false)).AddTo(this);
         _buttonDone.OnClickAsObservable().Subscribe(_ => _session?.CloseVersus(_versus?.id, true)).AddTo(this);
         _buttonRandomAttacker.OnClickAsObservable().Subscribe(_ => SubmitRoll(true, Random.Range(1, 101))).AddTo(this);
@@ -91,6 +95,20 @@ namespace OnlineIM
         advantage.OnValueChangedAsObservable().Subscribe(_ => SubmitRoll(attacker, 0)).AddTo(this);
         modifier.OnValueChangedAsObservable().Subscribe(_ => SubmitRoll(attacker, 0)).AddTo(this);
         successes.OnValueChangedAsObservable().Subscribe(_ => SubmitRoll(attacker, 0)).AddTo(this);
+    }
+
+    private void ConfigureDamageDropdown(TMP_Dropdown dropdown, bool attacker)
+    {
+        if (dropdown == null) return;
+        var options = new List<string>();
+        for (var value = 0; value <= 10; value++) options.Add(value == 0 ? "0" : $"+{value}");
+        dropdown.ClearOptions();
+        dropdown.AddOptions(options);
+        dropdown.OnValueChangedAsObservable().Subscribe(value =>
+        {
+            if (!_rendering && _versus != null && (attacker ? _canAttacker : _canDefender))
+                _session.SetVersusDamageBonus(_versus.id, attacker, value);
+        }).AddTo(this);
     }
 
     private void SubmitText(bool attacker, string text)
@@ -141,10 +159,20 @@ namespace OnlineIM
         _defenderReflexDropDown.interactable = !noReaction && _canDefender && versus.defender.roll == 0 && !versus.defender.fateUsed;
         RenderSide(versus.attacker, _canAttacker, _inputFieldAttacker, _advantageDropdownAttacker, _rollModifierDropdownAttacker, _successModifierDropdownAttacker, _buttonRandomAttacker, _useFateAttacker, _textAttackerResult);
         RenderSide(versus.defender, !noReaction && _canDefender && versus.defense != 0, _inputFieldDefender, _advantageDropdownDefender, _rollModifierDropdownDefender, _successModifierDropdownDefender, _buttonRandomDefender, _useFateDefender, _textDefenderResult);
+        RenderDamageBonus(_damageModifierDropdownAttacker, versus.attacker.damageBonus, _canAttacker);
+        RenderDamageBonus(_damageModifierDropdownDefender, versus.defender.damageBonus, _canDefender);
         _textFinal.text = versus.result;
         _buttonDone.interactable = isMaster && versus.ready;
         _buttonClose.interactable = isMaster;
         _rendering = false;
+    }
+
+    private static void RenderDamageBonus(TMP_Dropdown dropdown, int value, bool canControl)
+    {
+        if (dropdown == null) return;
+        dropdown.SetValueWithoutNotify(Mathf.Clamp(value, 0, 10));
+        dropdown.RefreshShownValue();
+        dropdown.interactable = canControl;
     }
 
     private void Update()

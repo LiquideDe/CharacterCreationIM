@@ -168,7 +168,10 @@ namespace CharacterCreation
         }
 
         private string Norm(string s)
-        => (s ?? "").Trim().ToLowerInvariant().Replace('ё', 'е');
+        {
+            var value = (s ?? "").Trim().ToLowerInvariant().Replace('ё', 'е');
+            return value == "схола прогенум" ? "схола прогениум" : value;
+        }
 
     }
     [System.Serializable]

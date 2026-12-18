@@ -13,6 +13,7 @@ namespace OnlineIM
         public int advantage;
         public int modifier;
         public int successes;
+        public int damageBonus;
         public bool fateUsed;
         public int fatePoints;
         public bool reactionAvailable;

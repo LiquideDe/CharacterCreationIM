@@ -16,6 +16,9 @@
 /Assets/StreamingAssets/OAuthToken.json
 /Assets/StreamingAssets/OAuthToken.json.meta
 
+# Locally saved characters
+/Assets/StreamingAssets/Персонажи/
+
 # By default unity supports Blender asset imports, *.blend1 blender files do not need to be commited to version control.
 *.blend1
 *.blend1.meta

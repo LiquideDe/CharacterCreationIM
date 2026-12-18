@@ -1,6 +1,6 @@
 # Синхронизация персонажей с Яндекс Диском
 
-Синхронизация запускается вручную из `GameModeMenu`. Компоненту меню назначаются кнопка `Synchronize Characters Button` и необязательный TMP-текст `Synchronization Status`. Через R3 кнопка запускает `CharacterCloudSyncService`; пока операция выполняется, она недоступна.
+Синхронизация запускается вручную из `GameModeMenu`. Компоненту меню назначаются кнопка `Synchronize Characters Button`, панель ожидания `Synchronization Panel`, TMP-текст текущего действия `Synchronization Progress` и необязательный TMP-текст результата `Synchronization Status`. Через R3 кнопка запускает `CharacterCloudSyncService`; пока операция выполняется, она недоступна, а панель показывает этап и имя файла.
 
 Настройки читаются локально из `Assets/StreamingAssets/OAuthToken.json` (в сборке — из `StreamingAssets/OAuthToken.json`):
 
